@@ -669,6 +669,36 @@ func TestAFeedOutageNeverWithdrawsAnAdvisory(t *testing.T) {
 	}
 }
 
+func TestACleanVersionEndsTheDeprecationThatAnUnfixedAdvisoryCaused(t *testing.T) {
+	h := newHarness(t)
+
+	track := regtypes.Track{
+		Package: "example.com/pkg", Ecosystem: "go", Prefix: "1", Current: "1.1.0",
+		Outcome:    regtypes.OutcomeUnreachable,
+		Advisory:   &regtypes.Advisory{VulnIDs: []string{"CVE-9"}, Severity: regtypes.SeverityUnknown, Since: days(170)},
+		Deprecated: &regtypes.Deprecation{Reason: regtypes.DeprecationNoFix, Since: days(118)},
+	}
+
+	h.store.EXPECT().Tracks(mock.Anything).Return([]regtypes.Track{track}, nil).Once()
+	h.discovery.EXPECT().Discover(mock.Anything, "go", "example.com/pkg").
+		Return([]regtypes.Candidate{
+			{Version: "1.1.0", ReleasedAt: days(136), Outcome: regtypes.OutcomeClean},
+			{Version: "1.2.0", ReleasedAt: days(10), Outcome: regtypes.OutcomeClean},
+		}, "sha256:snap", nil).Once()
+
+	var written regtypes.Track
+
+	h.store.EXPECT().PutTrack(mock.Anything, mock.Anything).
+		Run(func(_ context.Context, tr regtypes.Track) { written = tr }).Return(nil).Once()
+
+	_, err := h.c.Evaluate(context.Background(), now)
+	require.NoError(t, err)
+
+	require.Equal(t, "1.2.0", written.Current)
+	require.Nil(t, written.Advisory)
+	require.Nil(t, written.Deprecated, "the finding is gone, so a consumer must be able to resolve the track")
+}
+
 func TestEvaluateCountsWhatTheRecordsSay(t *testing.T) {
 	h := newHarness(t)
 
