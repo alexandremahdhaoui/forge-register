@@ -21,6 +21,7 @@ package registercontroller
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
@@ -489,18 +490,10 @@ func (c *Controller) maintain(track regtypes.Track, candidates []regtypes.Candid
 		case (current.Vulns == regtypes.Vector{}) || fixExists:
 			track.Advisory = nil
 		default:
-			// since is the advisory's own publication date, never this
-			// pipeline's clock. It is what a consumer reads, and it arms
-			// auto-deprecation, so our clock deprecates a track early.
-			since := current.PublishedAt
-			if since.IsZero() {
-				since = now
-			}
-
 			track.Advisory = &regtypes.Advisory{
 				VulnIDs:         current.VulnIDs,
 				Severity:        ceiling(current.Vulns, current.VulnSeverities),
-				Since:           since,
+				Since:           advisorySince(track.Advisory, *current, now),
 				FixedIn:         current.FixedIn,
 				AffectedImports: current.AffectedImports,
 			}
@@ -510,8 +503,22 @@ func (c *Controller) maintain(track regtypes.Track, candidates []regtypes.Candid
 	return c.maintainWindows(track, hasSuccessor, lastRelease, now)
 }
 
-// maintainWindows applies the deprecation and quiet windows, which depend on
-// release dates rather than on anything the vulnerability feed said.
+func advisorySince(standing *regtypes.Advisory, current regtypes.Candidate, now time.Time) time.Time {
+	if !current.PublishedAt.IsZero() {
+		return current.PublishedAt
+	}
+
+	if standing != nil {
+		for _, id := range current.VulnIDs {
+			if slices.Contains(standing.VulnIDs, id) {
+				return standing.Since
+			}
+		}
+	}
+
+	return now
+}
+
 func (c *Controller) maintainWindows(
 	track regtypes.Track, hasSuccessor bool, lastRelease, now time.Time,
 ) regtypes.Track {

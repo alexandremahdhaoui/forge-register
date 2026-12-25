@@ -699,6 +699,52 @@ func TestACleanVersionEndsTheDeprecationThatAnUnfixedAdvisoryCaused(t *testing.T
 	require.Nil(t, written.Deprecated, "the finding is gone, so a consumer must be able to resolve the track")
 }
 
+func TestAFindingWithoutAPublicationDateKeepsTheDateOfItsAdvisory(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		finding        string
+		wantSince      time.Time
+		wantDeprecated *regtypes.Deprecation
+	}{
+		{
+			name: "the-same-finding", finding: "CVE-9", wantSince: days(170),
+			wantDeprecated: &regtypes.Deprecation{Reason: regtypes.DeprecationNoFix, Since: days(118)},
+		},
+		{name: "another-finding", finding: "CVE-10", wantSince: now},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+
+			track := regtypes.Track{
+				Package: "example.com/pkg", Ecosystem: "go", Prefix: "1", Current: "1.1.0",
+				Vulns: regtypes.Vector{High: 1}, Outcome: regtypes.OutcomeFindings,
+				Advisory:   &regtypes.Advisory{VulnIDs: []string{"CVE-9"}, Severity: regtypes.SeverityHigh, Since: days(170)},
+				Deprecated: &regtypes.Deprecation{Reason: regtypes.DeprecationNoFix, Since: days(118)},
+			}
+
+			h.store.EXPECT().Tracks(mock.Anything).Return([]regtypes.Track{track}, nil).Once()
+			h.discovery.EXPECT().Discover(mock.Anything, "go", "example.com/pkg").
+				Return([]regtypes.Candidate{{
+					Version: "1.1.0", ReleasedAt: days(200),
+					Vulns: regtypes.Vector{High: 1}, VulnIDs: []string{tc.finding},
+					Outcome: regtypes.OutcomeFindings,
+				}}, "sha256:snap", nil).Once()
+
+			var written regtypes.Track
+
+			h.store.EXPECT().PutTrack(mock.Anything, mock.Anything).
+				Run(func(_ context.Context, tr regtypes.Track) { written = tr }).Return(nil).Once()
+
+			_, err := h.c.Evaluate(context.Background(), now)
+			require.NoError(t, err)
+
+			require.NotNil(t, written.Advisory)
+			require.Equal(t, tc.wantSince, written.Advisory.Since)
+			require.Equal(t, tc.wantDeprecated, written.Deprecated)
+		})
+	}
+}
+
 func TestEvaluateCountsWhatTheRecordsSay(t *testing.T) {
 	h := newHarness(t)
 
