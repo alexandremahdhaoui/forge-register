@@ -20,6 +20,7 @@
 package e2e_test
 
 import (
+	"debug/buildinfo"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -34,6 +35,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 )
+
+var stateEngine = "forge://github.com/alexandremahdhaoui/forge-ci/cmd/ci-state-git"
 
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "forge-register-e2e")
@@ -62,6 +65,13 @@ func TestMain(m *testing.M) {
 			panic("building " + args[len(args)-1] + ": " + err.Error())
 		}
 	}
+
+	program, err := buildinfo.ReadFile(filepath.Join(dir, "ci-state-git"))
+	if err != nil {
+		panic("reading the version of ci-state-git: " + err.Error())
+	}
+
+	stateEngine += "@" + program.Main.Version
 
 	if err := os.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH")); err != nil {
 		panic(err)
@@ -233,7 +243,7 @@ func newInstance(t *testing.T, upstreamURL string) instance {
 	require.NoError(t, os.WriteFile(config, []byte(fmt.Sprintf(`
 name: e2e-register
 state:
-  engine: forge://github.com/alexandremahdhaoui/forge-ci/cmd/ci-state-git
+  engine: %s
   spec:
     path: %s
 registries:
@@ -247,7 +257,7 @@ params:
   staleAfterDays: 180
   deprecatedGraceDays: 30
   maxTracksPerPackage: 2
-`, dir, upstreamURL, upstreamURL)), 0o600))
+`, stateEngine, dir, upstreamURL, upstreamURL)), 0o600))
 
 	return instance{dir: dir, config: config}
 }
