@@ -5,7 +5,7 @@ module github.com/alexandremahdhaoui/forge-register
 go 1.26.5
 
 require (
-	github.com/alexandremahdhaoui/forge v0.58.2-0.20261225122239-2750e8f4adae
+	github.com/alexandremahdhaoui/forge v0.58.2-0.20261225125858-be8f7147a44a
 	github.com/alexandremahdhaoui/forge-register-spec v0.49.0
 	github.com/modelcontextprotocol/go-sdk v1.7.0
 	github.com/stretchr/testify v1.12.1

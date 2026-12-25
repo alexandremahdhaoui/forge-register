@@ -32,7 +32,7 @@ type Caller interface {
 }
 
 type MCPCaller struct {
-	resolve func(uri, version string) (enginestart.Program, error)
+	Resolve func(uri, version string) (enginestart.Program, error)
 	version string
 	stderr  io.Writer
 }
@@ -44,11 +44,11 @@ func NewMCPCaller(version string, stderr io.Writer) *MCPCaller {
 		stderr = io.Discard
 	}
 
-	return &MCPCaller{resolve: enginestart.Resolve, version: version, stderr: stderr}
+	return &MCPCaller{Resolve: enginestart.Resolve, version: version, stderr: stderr}
 }
 
 func (c *MCPCaller) Call(ctx context.Context, uri, tool string, in, out any) error {
-	program, err := c.resolve(uri, c.version)
+	program, err := c.Resolve(uri, c.version)
 	if err != nil {
 		return err
 	}

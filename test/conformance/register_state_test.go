@@ -22,7 +22,6 @@ package conformance_test
 
 import (
 	"context"
-	"debug/buildinfo"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -35,11 +34,12 @@ import (
 	"github.com/alexandremahdhaoui/forge-register/internal/adapter/engineadapter"
 	"github.com/alexandremahdhaoui/forge-register/internal/adapter/storeadapter"
 	"github.com/alexandremahdhaoui/forge-register/internal/types/regtypes"
+	"github.com/alexandremahdhaoui/forge/pkg/enginestart"
 )
 
 const vectorPath = "../../.forge/spec-cache/revision/cases.json"
 
-var stateEngine = "forge://github.com/alexandremahdhaoui/forge-ci/cmd/ci-state-git"
+const stateEngine = "forge://github.com/alexandremahdhaoui/forge-ci/cmd/ci-state-git"
 
 type op struct {
 	Tool      string         `json:"tool"`
@@ -78,13 +78,6 @@ func TestMain(m *testing.M) {
 		panic("building the workspace ci-state-git: " + err.Error())
 	}
 
-	program, err := buildinfo.ReadFile(filepath.Join(dir, "ci-state-git"))
-	if err != nil {
-		panic("reading the version of ci-state-git: " + err.Error())
-	}
-
-	stateEngine += "@" + program.Main.Version
-
 	if err := os.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH")); err != nil {
 		panic(err)
 	}
@@ -102,6 +95,18 @@ func repoRoot() string {
 	}
 
 	return filepath.Dir(filepath.Dir(wd))
+}
+
+func callerOfTheBuiltEngine(t *testing.T) *engineadapter.MCPCaller {
+	t.Helper()
+
+	program, err := exec.LookPath("ci-state-git")
+	require.NoError(t, err)
+
+	caller := engineadapter.NewMCPCaller("conformance", os.Stderr)
+	caller.Resolve = func(string, string) (enginestart.Program, error) { return enginestart.Program{Path: program}, nil }
+
+	return caller
 }
 
 func fileExists(path string) bool {
@@ -127,7 +132,7 @@ func load(t *testing.T) vectors {
 // vectors with the register kinds injected, proving the extra kinds change
 // nothing the contract pins.
 func TestTheStateEngineSatisfiesTheTransportContract(t *testing.T) {
-	caller := engineadapter.NewMCPCaller("conformance", os.Stderr)
+	caller := callerOfTheBuiltEngine(t)
 
 	for _, c := range load(t).Transport {
 		t.Run(c.Case, func(t *testing.T) {
@@ -185,7 +190,7 @@ func TestTheStateEngineSatisfiesTheTransportContract(t *testing.T) {
 // and a request stops being pending the moment its verdict is written.
 func TestRegisterRecordsRideTheRealEngine(t *testing.T) {
 	ctx := context.Background()
-	caller := engineadapter.NewMCPCaller("conformance", os.Stderr)
+	caller := callerOfTheBuiltEngine(t)
 	store := storeadapter.New(caller, stateEngine, map[string]any{"path": t.TempDir()})
 
 	at := time.Date(2026, 8, 21, 12, 0, 0, 0, time.UTC)
