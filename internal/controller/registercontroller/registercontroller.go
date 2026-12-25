@@ -12,10 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package registercontroller orchestrates the register: it feeds the pure
-// policy from the store and the discoverer, and persists what the policy
-// decides. Every decision is written as a verdict; adopting also advances the
-// track. Nothing here decides anything itself.
 package registercontroller
 
 import (
@@ -42,32 +38,18 @@ func New(store storeadapter.Store, discovery discoverycontroller.Discoverer, par
 	return &Controller{store: store, discovery: discovery, params: params}
 }
 
-// KeyedVerdict pairs a verdict with the key it was recorded under.
 type KeyedVerdict struct {
 	Key     string
 	Verdict regtypes.Verdict
 }
 
-// Report says what one run decided. Failed names tracks whose feed could not
-// answer - a broken feed must not hide the other tracks, and must not look
-// like a policy decision either.
 type Report struct {
-	Verdicts []KeyedVerdict
-	Adopted  int
-	Failed   []string
-	// Unmeasured names the tracks whose outcome says nothing was checked -
-	// the feed refused, was unreachable, or carries no record. Failed
-	// counts only the tracks that aborted, and a feed failure does not
-	// abort one: the adapter records it as an outcome and the track
-	// proceeds. So a run could print "0 feed failures" while three records
-	// said the feed could not be reached, and a reader trusting the
-	// summary concluded the run was clean.
+	Verdicts   []KeyedVerdict
+	Adopted    int
+	Failed     []string
 	Unmeasured []string
 }
 
-// Evaluate walks every track: fresh discovery, the upgrade policy, advisory
-// maintenance and deprecation. Not upgrading is never silent - every track
-// gets a verdict every run.
 func (c *Controller) Evaluate(ctx context.Context, now time.Time) (Report, error) {
 	var report Report
 
@@ -99,9 +81,6 @@ func (c *Controller) Evaluate(ctx context.Context, now time.Time) (Report, error
 
 		if verdict.Code == regtypes.VerdictAdopted {
 			if track.Ecosystem == "internal" {
-				// The adopted version was already published by proof; only
-				// the pointer moves. A second history entry would shadow
-				// the provenance the published one carries.
 				track.Current = verdict.Adopted
 				track.UpdatedAt = now
 			} else {
@@ -120,15 +99,6 @@ func (c *Controller) Evaluate(ctx context.Context, now time.Time) (Report, error
 			return Report{}, fmt.Errorf("evaluating %s: %w", track.Package, err)
 		}
 
-		// An evaluation verdict is not stored. It says what the run decided
-		// and is returned, printed and logged; the index file it changed is
-		// committed beside it, so git already records the decision with the
-		// commit that caused it. Writing one record per track per run
-		// produced 496 files here, thirteen of them for a single track all
-		// carrying the identical sentence.
-		//
-		// A request verdict is different and is still written: it is what
-		// closes the request, and PendingRequests reads it.
 		report.Verdicts = append(report.Verdicts,
 			KeyedVerdict{Key: autoKey(track, now), Verdict: verdict})
 	}
@@ -136,30 +106,6 @@ func (c *Controller) Evaluate(ctx context.Context, now time.Time) (Report, error
 	return report, nil
 }
 
-// candidatesFor answers what the upgrade policy weighs. Registry ecosystems
-// discover; internal tracks have no feed and no registry - versions enter
-// only through the publish proof door - so the track's own current version
-// is the candidate, and only its vulnerability vector is asked fresh. That
-// refresh is what raises an advisory on a toolchain version the world
-// learned something about.
-//
-// Older published versions are not candidates. Publish only ever moves
-// current forward, so nothing behind it was ever adoptable, and reaching
-// back through a history array to re-offer them was weighing versions the
-// policy would refuse anyway.
-// unmeasuredNote answers the line a run owes an operator when the version a
-// track lands on was never checked.
-//
-// A track that already has a current version lands on it, so that version
-// decides. A track admitted this run has none: it lands on what the verdict
-// adopts, and when policy adopts nothing - held in quarantine, held on a
-// worse vector - it lands nowhere at all. That last case still owes a line,
-// because a package the register knows nothing measured about is precisely
-// what this field exists to surface.
-//
-// Keying on the current version alone reported nothing for either of the
-// two new-track cases, which is the shape of the bug this replaces: a run
-// that measured nothing reading as a run that found nothing.
 func unmeasuredNote(track regtypes.Track, candidates []regtypes.Candidate, landing string) string {
 	if landing != "" {
 		for _, cand := range candidates {
@@ -171,9 +117,6 @@ func unmeasuredNote(track regtypes.Track, candidates []regtypes.Candidate, landi
 		return ""
 	}
 
-	// Nothing landed. One measured candidate is enough to say the feed
-	// answered about this package, so only a track where nothing was
-	// measured is blind.
 	var first *regtypes.Candidate
 
 	for i, cand := range candidates {
@@ -218,8 +161,6 @@ func (c *Controller) candidatesFor(ctx context.Context, track regtypes.Track) ([
 	return c.discovery.Refresh(ctx, track.Ecosystem, track.Package, published)
 }
 
-// Process answers every pending request. Answering a request is writing its
-// verdict; an adoption also creates or advances the track.
 func (c *Controller) Process(ctx context.Context, now time.Time) (Report, error) {
 	var report Report
 
@@ -320,7 +261,6 @@ func (c *Controller) answerOpenTrack(ctx context.Context, request regtypes.Reque
 	return policycontroller.EvaluateTrackOpen(in, now, c.params), nil
 }
 
-// admit creates or advances the track an adopted verdict names.
 func (c *Controller) admit(ctx context.Context, ecosystem, pkg string, verdict regtypes.Verdict, candidates []regtypes.Candidate, snapshot string, now time.Time) error {
 	prefix := verdict.Track
 	if prefix == "" {
@@ -337,7 +277,6 @@ func (c *Controller) admit(ctx context.Context, ecosystem, pkg string, verdict r
 	}
 
 	if track.Current != "" && compareNumeric(verdict.Adopted, track.Current) <= 0 {
-		// The track is already at or past the adopted version; nothing moves.
 		return nil
 	}
 
@@ -351,9 +290,6 @@ func (c *Controller) admit(ctx context.Context, ecosystem, pkg string, verdict r
 	return c.store.PutTrack(ctx, track)
 }
 
-// Publish is the proof door: an internal package enters when a green pipeline
-// released it, carrying the revision that proved it. No feed and no
-// quarantine apply - proof replaces policy.
 func (c *Controller) Publish(ctx context.Context, ecosystem, pkg, version, source, provenance string, now time.Time) (KeyedVerdict, error) {
 	prefix := policycontroller.MajorOf(version)
 
@@ -389,14 +325,9 @@ func (c *Controller) Publish(ctx context.Context, ecosystem, pkg, version, sourc
 		verdict.Message = fmt.Sprintf("track %s is already at %s", prefix, track.Current)
 	}
 
-	// Not stored, for the same reason: a publish already writes the index
-	// entry it produced, and that commit is the record.
 	return KeyedVerdict{Key: autoKey(track, now), Verdict: verdict}, nil
 }
 
-// advance moves the track to the adopted version and records what was
-// measured about it. The previous version is not kept here: the commit this
-// write becomes is the record of what the track used to say.
 func (c *Controller) advance(_ context.Context, track regtypes.Track, version string, candidates []regtypes.Candidate, snapshot, provenance string, now time.Time) (regtypes.Track, error) {
 	track.Current = version
 	track.UpdatedAt = now
@@ -404,8 +335,6 @@ func (c *Controller) advance(_ context.Context, track regtypes.Track, version st
 	track.OSVSnapshot = snapshot
 	track.Provenance = provenance
 
-	// A version we adopted without a candidate behind it has no measurement,
-	// and saying so is the point.
 	track.Outcome = regtypes.OutcomeUnreachable
 	track.Reason = "adopted without a candidate measurement"
 	track.Vulns = regtypes.Vector{}
@@ -425,10 +354,6 @@ func (c *Controller) advance(_ context.Context, track regtypes.Track, version st
 	return track, nil
 }
 
-// maintain keeps the advisory and the deprecation honest against the fresh
-// snapshot: an advisory appears when current carries vulnerabilities and no
-// strictly safer, newer release exists; it clears when either stops being
-// true. Deprecation is policy, applied here, never by hand.
 func (c *Controller) maintain(track regtypes.Track, candidates []regtypes.Candidate, now time.Time) regtypes.Track {
 	var current *regtypes.Candidate
 
@@ -447,30 +372,16 @@ func (c *Controller) maintain(track regtypes.Track, candidates []regtypes.Candid
 			}
 		} else if compareNumeric(cand.Version, track.Prefix) > 0 &&
 			!policycontroller.IsPrerelease(cand.Version) {
-			// A line holding only pre-releases is not a successor anyone
-			// can move to, so it cannot make this track stale.
 			hasSuccessor = true
 		}
 	}
 
 	if current != nil {
-		// Whatever else changes, the track records what the feed said about
-		// the version it is on, and why. An evaluate that finds nothing has
-		// to leave behind a record that says which kind of nothing it was.
 		track.Vulns = current.Vulns
 		track.Outcome = current.Outcome
 		track.Reason = current.Reason
 
 		if !(regtypes.Answer{Outcome: current.Outcome}).Measured() {
-			// Nothing was measured, so nothing changes. An advisory raised on
-			// an absence of knowledge is a guess with a severity attached to
-			// it - and an advisory CLEARED on an absence of knowledge is
-			// worse, because it unblocks every consumer of a version still
-			// known to be vulnerable, and the next run cannot tell it ever
-			// existed. A feed outage is the ordinary way this outcome
-			// happens, so it must not be a way to withdraw a finding.
-			//
-			// The advisory therefore stands exactly as it was, untouched.
 			return c.maintainWindows(track, hasSuccessor, lastRelease, now)
 		}
 
@@ -533,13 +444,6 @@ func (c *Controller) maintainWindows(
 	return track
 }
 
-// ceiling names the worst severity among the findings.
-//
-// A vector counts an unpublished severity as high, which is the right call
-// for comparing two versions: it never trades a maybe-critical against a low.
-// It is the wrong call for a sentence a person reads, because "high" is a
-// claim the feed never made. So when every finding is unclassified, the
-// advisory says unknown - which is 38 percent of real records.
 func ceiling(v regtypes.Vector, published []regtypes.Severity) regtypes.Severity {
 	known := false
 
@@ -567,7 +471,6 @@ func ceiling(v regtypes.Vector, published []regtypes.Severity) regtypes.Severity
 	return regtypes.SeverityLow
 }
 
-// RequestKey names a request record so its verdict can mirror it.
 func RequestKey(request regtypes.Request, now time.Time) string {
 	return request.Ecosystem + "/" + request.Package + "/" +
 		strconv.FormatInt(now.Unix(), 10) + "-" + request.Type
@@ -578,7 +481,6 @@ func autoKey(track regtypes.Track, now time.Time) string {
 		"/" + strconv.FormatInt(now.Unix(), 10)
 }
 
-// isFiner reports whether a prefix names a maintenance line below a major.
 func isFiner(prefix string) bool {
 	for _, r := range prefix {
 		if r == '.' {
@@ -589,7 +491,6 @@ func isFiner(prefix string) bool {
 	return false
 }
 
-// compareNumeric orders two version-ish strings the way the policy does.
 func compareNumeric(a, b string) int {
 	return policycontroller.CompareVersions(a, b)
 }
