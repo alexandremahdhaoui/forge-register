@@ -659,6 +659,65 @@ func TestEvaluateDeprecation(t *testing.T) {
 	}
 }
 
+func TestADeprecationStandsOnlyWhileItsCauseStands(t *testing.T) {
+	clean := regtypes.Vector{}
+	oldAdvisory := &regtypes.Advisory{
+		VulnIDs: []string{"CVE-1"}, Severity: regtypes.SeverityHigh, Since: days(60),
+	}
+
+	deprecated := func(reason string, advisory *regtypes.Advisory) regtypes.Track {
+		tr := track("1", "1.2.0", clean)
+		tr.Advisory = advisory
+		tr.Deprecated = &regtypes.Deprecation{Reason: reason, Since: days(50)}
+
+		return tr
+	}
+
+	for _, tc := range []struct {
+		name string
+		in   policycontroller.DeprecationInput
+		want *regtypes.Deprecation
+	}{
+		{
+			name: "no-fix-ends-when-the-advisory-is-gone",
+			in: policycontroller.DeprecationInput{
+				Track: deprecated(regtypes.DeprecationNoFix, nil), LastReleaseInPrefix: days(10),
+			},
+		},
+		{
+			name: "no-fix-keeps-its-date-while-the-advisory-stands",
+			in: policycontroller.DeprecationInput{
+				Track: deprecated(regtypes.DeprecationNoFix, oldAdvisory), LastReleaseInPrefix: days(10),
+			},
+			want: &regtypes.Deprecation{Reason: regtypes.DeprecationNoFix, Since: days(50)},
+		},
+		{
+			name: "stale-ends-when-upstream-releases-again",
+			in: policycontroller.DeprecationInput{
+				Track: deprecated(regtypes.DeprecationStale, nil), HasSuccessor: true, LastReleaseInPrefix: days(10),
+			},
+		},
+		{
+			name: "stale-keeps-its-date-while-upstream-is-silent",
+			in: policycontroller.DeprecationInput{
+				Track: deprecated(regtypes.DeprecationStale, nil), HasSuccessor: true, LastReleaseInPrefix: days(200),
+			},
+			want: &regtypes.Deprecation{Reason: regtypes.DeprecationStale, Since: days(50)},
+		},
+		{
+			name: "a-second-cause-does-not-restart-the-grace",
+			in: policycontroller.DeprecationInput{
+				Track: deprecated(regtypes.DeprecationNoFix, nil), HasSuccessor: true, LastReleaseInPrefix: days(200),
+			},
+			want: &regtypes.Deprecation{Reason: regtypes.DeprecationStale, Since: days(50)},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, policycontroller.EvaluateDeprecation(tc.in, now, params()))
+		})
+	}
+}
+
 func TestAFreshDisclosureOnCurrentOverridesTheHistory(t *testing.T) {
 	tr := track("1", "1.1.0", regtypes.Vector{})
 

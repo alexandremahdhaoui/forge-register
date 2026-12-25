@@ -13,8 +13,8 @@ that proved it.
 | track | A maintained line of one package, named by a semver prefix: `1` for a major, `1.27` for a maintained line. One current version per track; a version belongs to its longest matching prefix. One index file per track. |
 | request | The only door into the register. Untrusted input; it moves the register only by passing policy, whoever files it. A request with no reason is a config error. |
 | verdict | Every decision, written with its inputs. Answering a request is writing its verdict — the transport needs no delete. |
-| advisory | The current version carries a vulnerability and no fix exists upstream. An advisory pierces every pin. |
-| deprecation | Set by policy, never by hand: `no-fix` past its window, or `stale` past a successor. |
+| advisory | The current version carries a vulnerability and no fix exists upstream. An advisory pierces every pin. An answer of the feed that measured nothing never removes an advisory. |
+| deprecation | Set by policy, never by hand: `no-fix` past its window, or `stale` past a successor. Each evaluation decides it again, so it ends when its cause ends. |
 
 All three kinds travel over forge-revision-spec's get/put/list transport,
 served by forge-ci's ci-state-git with `spec.kinds: [index, request, verdict]`.

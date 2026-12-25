@@ -347,21 +347,38 @@ type DeprecationInput struct {
 }
 
 func EvaluateDeprecation(in DeprecationInput, now time.Time, p regtypes.Params) *regtypes.Deprecation {
-	if in.Track.Deprecated != nil {
-		return in.Track.Deprecated
+	reason := deprecationReason(in, now, p)
+	if reason == "" {
+		return nil
 	}
 
+	since := now
+	if in.Track.Deprecated != nil {
+		since = in.Track.Deprecated.Since
+	}
+
+	return &regtypes.Deprecation{Reason: reason, Since: since}
+}
+
+func deprecationReason(in DeprecationInput, now time.Time, p regtypes.Params) string {
 	if in.Track.Advisory != nil &&
 		now.Sub(in.Track.Advisory.Since) > time.Duration(p.DeprecateAfterDays)*day {
-		return &regtypes.Deprecation{Reason: regtypes.DeprecationNoFix, Since: now}
+		return regtypes.DeprecationNoFix
 	}
 
-	if in.HasSuccessor && !in.LastReleaseInPrefix.IsZero() &&
-		now.Sub(in.LastReleaseInPrefix) > time.Duration(p.StaleAfterDays)*day {
-		return &regtypes.Deprecation{Reason: regtypes.DeprecationStale, Since: now}
+	if in.LastReleaseInPrefix.IsZero() {
+		if in.Track.Deprecated != nil && in.Track.Deprecated.Reason == regtypes.DeprecationStale {
+			return regtypes.DeprecationStale
+		}
+
+		return ""
 	}
 
-	return nil
+	if in.HasSuccessor && now.Sub(in.LastReleaseInPrefix) > time.Duration(p.StaleAfterDays)*day {
+		return regtypes.DeprecationStale
+	}
+
+	return ""
 }
 
 func EvaluateQuiet(in DeprecationInput, now time.Time, p regtypes.Params) *time.Time {
