@@ -50,7 +50,9 @@ build:
     src: ./cmd/forge-register
     dest: ./build/bin
     engine: forge://go-build
-    platforms: [linux/amd64, linux/arm64]
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
 # The CLI as a first class run target. Every toolchain runnable declares
 # forge-self-factory: the model has no exceptions.
@@ -60,6 +62,9 @@ run:
     factory: git@github.com:alexandremahdhaoui/forge-self-factory.git
 
 test:
+  - name: lint-license
+    runner: forge://license-lint
+
   - name: lint
     runner: forge://go-lint
 
@@ -70,37 +75,43 @@ test:
     runner: forge://generic-test-runner
     spec:
       command: sh
-      args: ["hack/unread-fields.sh"]
+      args:
+        - "hack/unread-fields.sh"
 
   - name: no-hardcoding
     runner: forge://generic-test-runner
     spec:
       command: sh
-      args: ["hack/no-hardcoding.sh"]
+      args:
+        - "hack/no-hardcoding.sh"
 
   - name: standalone
     runner: forge://generic-test-runner
     spec:
       command: sh
-      args: ["hack/standalone.sh"]
+      args:
+        - "hack/standalone.sh"
 
   - name: unwired
     runner: forge://generic-test-runner
     spec:
       command: sh
-      args: ["hack/unwired.sh"]
+      args:
+        - "hack/unwired.sh"
 
   - name: architecture
     runner: forge://generic-test-runner
     spec:
       command: sh
-      args: ["hack/architecture.sh"]
+      args:
+        - "hack/architecture.sh"
 
   - name: docs
     runner: forge://generic-test-runner
     spec:
       command: sh
-      args: ["hack/docs-check.sh"]
+      args:
+        - "hack/docs-check.sh"
 
   - name: unit
     runner: forge://go-test
@@ -112,26 +123,33 @@ test:
     runner: forge://generic-test-runner
     spec:
       command: sh
-      args: ["hack/unit-nonroot.sh"]
+      args:
+        - "hack/unit-nonroot.sh"
 
   - name: conformance
     runner: forge://go-test
     spec:
-      tags: [conformance]
-      packages: [./test/conformance/...]
+      tags:
+        - conformance
+      packages:
+        - ./test/conformance/...
 
   - name: e2e
     runner: forge://go-test
     spec:
-      tags: [e2e]
-      packages: [./test/e2e/...]
+      tags:
+        - e2e
+      packages:
+        - ./test/e2e/...
       timeout: "15m"
 
   - name: coverage
     runner: forge://generic-test-runner
     spec:
       command: sh
-      args: ["hack/coverage.sh", "90"]
+      args:
+        - "hack/coverage.sh"
+        - "90"
 
 factory:
   module: github.com/alexandremahdhaoui/forge-register
