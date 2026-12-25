@@ -56,18 +56,18 @@ func TestFirstTextFindsTheMessage(t *testing.T) {
 }
 
 func TestNewMCPCallerDefaultsItsStderr(t *testing.T) {
-	c := NewMCPCaller(t.TempDir(), "v0", nil)
+	c := NewMCPCaller("v0", nil)
 	require.Equal(t, io.Discard, c.stderr)
 }
 
 func TestCallReportsAnUnresolvableEngine(t *testing.T) {
-	c := NewMCPCaller(t.TempDir(), "v0", nil)
+	c := NewMCPCaller("v0", nil)
 	err := c.Call(context.Background(), "nonsense://x", "declare", nil, nil)
 	require.Error(t, err)
 }
 
 func TestCallReportsAnEngineThatCannotStart(t *testing.T) {
-	c := NewMCPCaller(t.TempDir(), "v0", nil)
+	c := NewMCPCaller("v0", nil)
 	err := c.Call(context.Background(), "alias://missing", "declare", nil, nil)
 	require.Error(t, err)
 }

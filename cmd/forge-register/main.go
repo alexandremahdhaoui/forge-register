@@ -33,6 +33,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-register/internal/driver/clidriver"
 	"github.com/alexandremahdhaoui/forge-register/internal/types/regtypes"
 	"github.com/alexandremahdhaoui/forge-register/pkg/config"
+	"github.com/alexandremahdhaoui/forge/pkg/engineversion"
 )
 
 var version = "dev"
@@ -66,7 +67,7 @@ func main() {
 }
 
 func build(cfg config.Register) (*registercontroller.Controller, storeadapter.Store, error) {
-	caller := engineadapter.NewMCPCaller(".", version, os.Stderr)
+	caller := engineadapter.NewMCPCaller(engineversion.GetEffectiveVersion(version), os.Stderr)
 	store := storeadapter.New(caller, cfg.State.Engine, cfg.State.Spec)
 
 	registries := registryadapter.New(http.DefaultClient, registryadapter.BaseURLs{

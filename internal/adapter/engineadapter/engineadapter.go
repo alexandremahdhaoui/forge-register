@@ -23,6 +23,8 @@ import (
 	"os/exec"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/alexandremahdhaoui/forge/pkg/enginestart"
 )
 
 type Caller interface {
@@ -30,30 +32,28 @@ type Caller interface {
 }
 
 type MCPCaller struct {
-	resolver *Resolver
-	version  string
-	stderr   io.Writer
+	resolve func(uri, version string) (enginestart.Program, error)
+	version string
+	stderr  io.Writer
 }
 
 var _ Caller = (*MCPCaller)(nil)
 
-func NewMCPCaller(sourceDir, version string, stderr io.Writer) *MCPCaller {
+func NewMCPCaller(version string, stderr io.Writer) *MCPCaller {
 	if stderr == nil {
 		stderr = io.Discard
 	}
 
-	return &MCPCaller{resolver: NewResolver(sourceDir), version: version, stderr: stderr}
+	return &MCPCaller{resolve: enginestart.Resolve, version: version, stderr: stderr}
 }
 
 func (c *MCPCaller) Call(ctx context.Context, uri, tool string, in, out any) error {
-	resolved, err := c.resolver.Resolve(uri)
+	program, err := c.resolve(uri, c.version)
 	if err != nil {
 		return err
 	}
 
-	args := append(append([]string{}, resolved.Args...), "--mcp")
-
-	cmd := exec.CommandContext(ctx, resolved.Path, args...)
+	cmd := exec.CommandContext(ctx, program.Path, append(program.Args, "--mcp")...)
 	cmd.Env = os.Environ()
 	cmd.Stderr = c.stderr
 
