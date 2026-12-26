@@ -1,5 +1,5 @@
-github.com/alexandremahdhaoui/forge v0.62.1-0.20261226034114-a0cdc4817977 h1:MoOmUeuQPOHy50MwUPggA9cUfEA6FMYoVybNJrpMTz8=
-github.com/alexandremahdhaoui/forge v0.62.1-0.20261226034114-a0cdc4817977/go.mod h1:IXmIju/5mIKtetbGV9lEqTQZckncWgdoUF9s9sg3/Lo=
+github.com/alexandremahdhaoui/forge v0.63.1-0.20261226041934-bba570bd645b h1:IfEpRf5V+7rYN0xr2Ge4KvWBvyUhZdjlRjHYT4ombcE=
+github.com/alexandremahdhaoui/forge v0.63.1-0.20261226041934-bba570bd645b/go.mod h1:IXmIju/5mIKtetbGV9lEqTQZckncWgdoUF9s9sg3/Lo=
 github.com/alexandremahdhaoui/forge-register-spec v0.49.0 h1:8G0oUZ218pCFfywDEAIRlb/BKFeoidG6QNmNJWZ0f/o=
 github.com/alexandremahdhaoui/forge-register-spec v0.49.0/go.mod h1:Tbe1av9fmaOf+t5j+ptdMXFdF5tdxkIxuGvPkfNnmWI=
 github.com/golang-jwt/jwt/v5 v5.3.1 h1:kYf81DTWFe7t+1VvL7eS+jKFVWaUnK9cB1qbwn63YCY=
