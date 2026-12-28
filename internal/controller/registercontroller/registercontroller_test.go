@@ -113,6 +113,41 @@ func TestEvaluateWritesUpToDateRatherThanSilence(t *testing.T) {
 		"an evaluation that changes nothing still says so, in the report")
 }
 
+func TestEvaluateRenewsTheDigestOfAVersionThatStays(t *testing.T) {
+	for name, tc := range map[string]struct {
+		offered string
+		digest  string
+	}{
+		"the answer covers the version":   {offered: "1.1.0", digest: "sha256:new"},
+		"the answer has no word about it": {offered: "1.0.0", digest: "sha256:old"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+
+			track := regtypes.Track{
+				Package: "example.com/pkg", Ecosystem: "go", Prefix: "1", Current: "1.1.0",
+				Outcome: regtypes.OutcomeClean, OSVSnapshot: "sha256:old",
+			}
+
+			h.store.EXPECT().Tracks(mock.Anything).Return([]regtypes.Track{track}, nil).Once()
+			h.discovery.EXPECT().Discover(mock.Anything, "go", "example.com/pkg").
+				Return([]regtypes.Candidate{{
+					Version: tc.offered, ReleasedAt: days(90), Outcome: regtypes.OutcomeClean,
+				}}, "sha256:new", nil).Once()
+
+			var written regtypes.Track
+
+			h.store.EXPECT().PutTrack(mock.Anything, mock.Anything).
+				Run(func(_ context.Context, tr regtypes.Track) { written = tr }).Return(nil).Once()
+
+			_, err := h.c.Evaluate(context.Background(), now)
+			require.NoError(t, err)
+			require.Equal(t, "1.1.0", written.Current)
+			require.Equal(t, tc.digest, written.OSVSnapshot)
+		})
+	}
+}
+
 func TestEvaluateRaisesAndClearsAnAdvisory(t *testing.T) {
 	h := newHarness(t)
 
@@ -332,6 +367,50 @@ func TestPublishIsTheProofDoor(t *testing.T) {
 	require.Equal(t, "0.3.0", written.Current)
 	require.Equal(t, "213ecaf37e78", written.Provenance)
 	require.Equal(t, "git@github.com:example/spec.git", written.Source)
+}
+
+func TestPublishNeverCopiesTheMeasurementOfTheVersionBefore(t *testing.T) {
+	standing := &regtypes.Advisory{VulnIDs: []string{"CVE-9"}, Severity: regtypes.SeverityHigh, Since: days(30)}
+
+	for name, before := range map[string]regtypes.Track{
+		"clean": {
+			Outcome: regtypes.OutcomeClean, Reason: "none of their ranges cover 0.3.0",
+			OSVSnapshot: "sha256:old",
+		},
+		"findings": {
+			Outcome: regtypes.OutcomeFindings, Reason: "1 published range(s) cover 0.3.0",
+			OSVSnapshot: "sha256:old", Vulns: regtypes.Vector{High: 1}, Advisory: standing,
+		},
+		"no outcome": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+
+			before.Package, before.Ecosystem = "github.com/example/spec", "internal"
+			before.Prefix, before.Current = "0", "0.3.0"
+
+			h.store.EXPECT().Track(mock.Anything, "internal", "github.com/example/spec", "0").
+				Return(before, true, nil).Once()
+
+			var written regtypes.Track
+
+			h.store.EXPECT().PutTrack(mock.Anything, mock.Anything).
+				Run(func(_ context.Context, tr regtypes.Track) { written = tr }).Return(nil).Once()
+
+			_, err := h.c.Publish(context.Background(), "internal", "github.com/example/spec",
+				"0.4.0", "", "abc", now)
+			require.NoError(t, err)
+
+			require.Equal(t, "0.4.0", written.Current)
+			require.Equal(t, now, written.ReleasedAt)
+			require.Equal(t, regtypes.OutcomeUnreachable, written.Outcome)
+			require.Equal(t, "this version was never checked", written.Reason)
+			require.Empty(t, written.OSVSnapshot)
+			require.Equal(t, regtypes.Vector{}, written.Vulns)
+			require.Equal(t, before.Advisory, written.Advisory,
+				"nobody checked the new version, so nobody withdraws the advisory")
+		})
+	}
 }
 
 func TestPublishOfAnOlderVersionMovesNothing(t *testing.T) {

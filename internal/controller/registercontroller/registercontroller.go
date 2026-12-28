@@ -93,7 +93,7 @@ func (c *Controller) Evaluate(ctx context.Context, now time.Time) (Report, error
 			report.Adopted++
 		}
 
-		track = c.maintain(track, candidates, now)
+		track = c.maintain(track, candidates, snapshot, now)
 
 		if err := c.store.PutTrack(ctx, track); err != nil {
 			return Report{}, fmt.Errorf("evaluating %s: %w", track.Package, err)
@@ -285,7 +285,7 @@ func (c *Controller) admit(ctx context.Context, ecosystem, pkg string, verdict r
 		return err
 	}
 
-	track = c.maintain(track, candidates, now)
+	track = c.maintain(track, candidates, snapshot, now)
 
 	return c.store.PutTrack(ctx, track)
 }
@@ -309,12 +309,14 @@ func (c *Controller) Publish(ctx context.Context, ecosystem, pkg, version, sourc
 	}
 
 	if track.Current == "" || compareNumeric(version, track.Current) > 0 {
-		track.Current = version
-		track.UpdatedAt = now
+		track, err = c.advance(ctx, track, version, nil, "", provenance, now)
+		if err != nil {
+			return KeyedVerdict{}, fmt.Errorf("publishing %s: %w", pkg, err)
+		}
+
+		track.Reason = "this version was never checked"
 		track.ReleasedAt = now
-		track.AdoptedAt = now
 		track.Source = source
-		track.Provenance = provenance
 
 		if err := c.store.PutTrack(ctx, track); err != nil {
 			return KeyedVerdict{}, fmt.Errorf("publishing %s: %w", pkg, err)
@@ -354,7 +356,7 @@ func (c *Controller) advance(_ context.Context, track regtypes.Track, version st
 	return track, nil
 }
 
-func (c *Controller) maintain(track regtypes.Track, candidates []regtypes.Candidate, now time.Time) regtypes.Track {
+func (c *Controller) maintain(track regtypes.Track, candidates []regtypes.Candidate, snapshot string, now time.Time) regtypes.Track {
 	var current *regtypes.Candidate
 
 	var lastRelease time.Time
@@ -380,6 +382,7 @@ func (c *Controller) maintain(track regtypes.Track, candidates []regtypes.Candid
 		track.Vulns = current.Vulns
 		track.Outcome = current.Outcome
 		track.Reason = current.Reason
+		track.OSVSnapshot = snapshot
 
 		if !(regtypes.Answer{Outcome: current.Outcome}).Measured() {
 			return c.maintainWindows(track, hasSuccessor, lastRelease, now)
