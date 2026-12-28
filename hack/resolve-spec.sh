@@ -56,10 +56,17 @@ FACTORY_FILE="$WS_DIR/forge-factory.yaml"
 [ -f "$FACTORY_FILE" ] \
     || die "$MODULE: no sibling checkout at $WS_DIR/$NAME and no forge-factory.yaml above $(pwd) that names a register"
 
-REGISTER_URL=$(sed -n '/^register:/,/^[a-z]/s/^ *url: *//p' "$FACTORY_FILE" | tr -d "\"'")
-[ -n "$REGISTER_URL" ] || die "$MODULE: $FACTORY_FILE has no register.url"
+REGISTER_BLOCK=$(awk '
+    /^register:/ { inside = 1; print; next }
+    /^[A-Za-z]/ { inside = 0 }
+    inside && !/^[[:space:]]*(#|$)/' "$FACTORY_FILE")
+[ -n "$REGISTER_BLOCK" ] || die "$MODULE: $FACTORY_FILE has no register"
 
-REGISTER_OWNER_REPO=$(printf '%s\n' "$REGISTER_URL" | sed 's|^.*github.com[:/]||; s|\.git$||')
+REGISTER_OWNER_REPO=$(printf '%s\n' "$REGISTER_BLOCK" | tr '\n' '|' \
+    | sed -nE 's#^register:\|  url: git@github\.com:([A-Za-z0-9._-]+/[A-Za-z0-9._-]+)\.git\|$#\1#p')
+[ -n "$REGISTER_OWNER_REPO" ] || die "$MODULE: this script understands only a register with the one line '  url: git@github.com:OWNER/NAME.git', and $FACTORY_FILE says:
+$REGISTER_BLOCK"
+
 REGISTER_REPO=$(basename "$REGISTER_OWNER_REPO")
 INDEX_REL="index/internal/$MODULE"
 
@@ -78,7 +85,7 @@ else
         | sed -n 's/.*"download_url": *"\([^"]*\.json\)".*/\1/p' | sort -V | tail -1 \
         | xargs -r curl -fsSL 2>/dev/null \
         | sed -n 's/.*"current":"\([^"]*\)".*/\1/p') || true
-    [ -n "$VERSION" ] || die "$MODULE: no sibling checkout at $WS_DIR/$NAME and the register $REGISTER_URL has no readable track for it"
+    [ -n "$VERSION" ] || die "$MODULE: no sibling checkout at $WS_DIR/$NAME and the register $REGISTER_OWNER_REPO has no readable track for it"
 fi
 
 [ -n "$VERSION" ] || die "$MODULE has no adoptable version in the register"
