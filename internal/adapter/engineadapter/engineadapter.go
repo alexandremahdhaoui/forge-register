@@ -25,6 +25,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/alexandremahdhaoui/forge/pkg/enginestart"
+	"github.com/alexandremahdhaoui/forge/pkg/mcputil"
 )
 
 type Caller interface {
@@ -59,7 +60,7 @@ func (c *MCPCaller) Call(ctx context.Context, uri, tool string, in, out any) err
 
 	client := mcp.NewClient(&mcp.Implementation{Name: "forge-ci", Version: c.version}, nil)
 
-	session, err := client.Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
+	session, err := client.Connect(ctx, mcputil.EngineCommand(cmd), nil)
 	if err != nil {
 		return fmt.Errorf("connecting to engine %s: %w", uri, err)
 	}
