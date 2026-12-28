@@ -12,9 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package config parses forge-register.yaml: the register instance's state
-// engine, feeds and policy parameters. Policy is register-level - a consumer
-// can read these knobs and can never set them.
 package config
 
 import (
@@ -23,16 +20,14 @@ import (
 	"regexp"
 	"strings"
 
-	"sigs.k8s.io/yaml"
+	"github.com/alexandremahdhaoui/forge/pkg/documentcontroller"
 )
 
-// DefaultPath is where a register instance keeps its config.
 const DefaultPath = "forge-register.yaml"
 
 var (
 	uriPattern = regexp.MustCompile(`^(forge|alias)://.+`)
 
-	// ErrInvalid wraps every validation problem, all reported at once.
 	ErrInvalid = errors.New("invalid register config")
 )
 
@@ -49,7 +44,6 @@ type State struct {
 	Spec   map[string]any `json:"spec,omitempty"`
 }
 
-// Registries overrides the upstream registries, for tests and mirrors.
 type Registries struct {
 	GoProxy string `json:"goProxy,omitempty"`
 	Crates  string `json:"crates,omitempty"`
@@ -61,7 +55,6 @@ type OSV struct {
 	Base string `json:"base,omitempty"`
 }
 
-// Params are the policy knobs, register-level by design.
 type Params struct {
 	QuarantineDays       int    `json:"quarantineDays"`
 	AdmissionMaxSeverity string `json:"admissionMaxSeverity"`
@@ -71,11 +64,9 @@ type Params struct {
 	MaxTracksPerPackage  int    `json:"maxTracksPerPackage"`
 }
 
-// Parse reads the config strictly: an unknown key is an error, because a typo
-// in a policy knob is a bug you want reported, not swallowed.
 func Parse(data []byte) (Register, error) {
 	var r Register
-	if err := yaml.UnmarshalStrict(data, &r); err != nil {
+	if err := documentcontroller.DecodeStrict(DefaultPath, string(data), &r); err != nil {
 		return Register{}, fmt.Errorf("parsing register config: %w", err)
 	}
 
@@ -86,7 +77,6 @@ func Parse(data []byte) (Register, error) {
 	return r, nil
 }
 
-// Validate names every problem at once.
 func (r Register) Validate() error {
 	var problems []string
 

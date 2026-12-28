@@ -50,6 +50,14 @@ func TestParseRefusesAnUnknownKey(t *testing.T) {
 	require.Error(t, err, "a typo in a policy knob is a bug you want reported, not swallowed")
 }
 
+func TestParseRefusesAKeyWithACapitalLetterAndASecondDocument(t *testing.T) {
+	_, err := config.Parse([]byte(valid + "  QuarantineDays: 30\n"))
+	require.ErrorContains(t, err, `unknown key "QuarantineDays"`)
+
+	_, err = config.Parse([]byte(valid + "---\n" + valid))
+	require.ErrorContains(t, err, "the file holds 2 documents, keep only one")
+}
+
 func TestValidateNamesEveryProblemAtOnce(t *testing.T) {
 	_, err := config.Parse([]byte(`
 name: ""
