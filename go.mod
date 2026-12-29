@@ -5,11 +5,10 @@ module github.com/alexandremahdhaoui/forge-register
 go 1.27.5
 
 require (
-	github.com/alexandremahdhaoui/forge v0.66.1-0.20261228185615-b7d5ee5fb53f
+	github.com/alexandremahdhaoui/forge v0.66.1-0.20261228234511-625af8696916
 	github.com/alexandremahdhaoui/forge-register-spec v0.49.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/stretchr/testify v1.12.1
-	sigs.k8s.io/yaml v1.6.0
 )
 
 require (
@@ -26,4 +25,5 @@ require (
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
+	sigs.k8s.io/yaml v1.6.0 // indirect
 )
