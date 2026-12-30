@@ -88,7 +88,8 @@ What happens when the server with the known security problems gives no answer de
 on the command:
 
 - `evaluate` prints a line that starts with `unmeasured` for each package that nobody
-  checked. The line names the reason, and the exit code stays 0. The next evaluation
+  checked. The line names the reason, and the exit code stays 0. An external package
+  stays at its present version, also when a newer version exists. The next evaluation
   asks again.
 - `process` refuses a request for a new package or for a new track. No version enters
   the index, the exit code is 1, and the request stays open. The other requests get their

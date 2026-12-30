@@ -132,4 +132,31 @@ func TestASilentFeedRefusesARequestedVersionAndNeverStopsAPublishedOne(t *testin
 	out, err = register.forgeRegister(t, "process")
 	require.NoError(t, err, out)
 	require.FileExists(t, filepath.Join(register.dir, "index", "rust", "example-crate", "1.json"))
+
+	versionOf := func(ecosystem, name string) string {
+		t.Helper()
+
+		raw, err := os.ReadFile(filepath.Join(register.dir, "index", ecosystem, name, "1.json"))
+		require.NoError(t, err)
+
+		return string(raw)
+	}
+
+	up.release("1.1.0", "2026-02-01T00:00:00Z")
+	silent.Store(true)
+
+	out, err = register.forgeRegister(t, "publish", "--provenance", "def", "internal:example.com/own", "v1.1.0")
+	require.NoError(t, err, out)
+
+	out, err = register.forgeRegister(t, "apply")
+	require.NoError(t, err, out)
+	require.Contains(t, lines(out, "unmeasured "), "The package stays at 1.0.0, and the next run asks again")
+	require.Contains(t, versionOf("rust", "example-crate"), `"current":"1.0.0"`)
+	require.Contains(t, versionOf("internal", "example.com/own"), `"current":"v1.1.0"`)
+
+	silent.Store(false)
+
+	out, err = register.forgeRegister(t, "evaluate")
+	require.NoError(t, err, out)
+	require.Contains(t, versionOf("rust", "example-crate"), `"current":"1.1.0"`)
 }

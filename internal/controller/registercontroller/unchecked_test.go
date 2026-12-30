@@ -15,6 +15,7 @@
 package registercontroller_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/mock"
@@ -77,4 +78,40 @@ func TestOneRequestWithoutAnAnswerOfTheFeedNeverStopsTheRequestsBehindIt(t *test
 	require.ErrorContains(t, err, "rust:a-crate")
 	require.NotContains(t, err.Error(), "b-crate")
 	require.Equal(t, 1, report.Adopted, "the run reports the version that entered, although it ends with an error")
+}
+
+func TestANewerVersionWithoutAnAnswerOfTheFeedWaitsForTheNextRun(t *testing.T) {
+	for name, tc := range map[string]struct {
+		current string
+		stays   string
+	}{
+		"the package has a version": {current: "1.0.0", stays: "The package stays at 1.0.0, and the next run asks again"},
+		"the package has none":      {current: "", stays: "The package stays without a version, and the next run asks again"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+
+			track := regtypes.Track{Package: "example-crate", Ecosystem: "rust", Prefix: "1", Current: tc.current}
+			reason := "posting https://feed.example/v1/querybatch: no complete answer within 30s"
+
+			h.store.EXPECT().Tracks(mock.Anything).Return([]regtypes.Track{track}, nil).Once()
+			h.discovery.EXPECT().Discover(mock.Anything, "rust", "example-crate").Return([]regtypes.Candidate{
+				{Version: "1.0.0", ReleasedAt: days(5), Outcome: regtypes.OutcomeUnreachable, Reason: reason},
+				{Version: "1.1.0", ReleasedAt: days(1), Outcome: regtypes.OutcomeUnreachable, Reason: reason},
+			}, "sha256:nothing", nil).Once()
+
+			var written regtypes.Track
+
+			h.store.EXPECT().PutTrack(mock.Anything, mock.Anything).
+				Run(func(_ context.Context, tr regtypes.Track) { written = tr }).Return(nil).Once()
+
+			report, err := h.c.Evaluate(t.Context(), now)
+			require.NoError(t, err)
+			require.Equal(t, tc.current, written.Current)
+			require.Zero(t, report.Adopted)
+			require.Empty(t, report.Verdicts)
+			require.Empty(t, report.Failed)
+			require.Equal(t, []string{"rust:example-crate 1.1.0 unreachable: " + reason + ". " + tc.stays}, report.Unmeasured)
+		})
+	}
 }

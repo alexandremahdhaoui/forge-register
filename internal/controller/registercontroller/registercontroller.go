@@ -78,11 +78,15 @@ func (c *Controller) Evaluate(ctx context.Context, now time.Time) (Report, error
 			landing = verdict.Adopted
 		}
 
-		if note := unmeasuredNote(track, candidates, landing); note != "" {
+		waiting := waitsForTheFeed(track, verdict, candidates)
+
+		if waiting != "" {
+			report.Unmeasured = append(report.Unmeasured, waiting)
+		} else if note := unmeasuredNote(track, candidates, landing); note != "" {
 			report.Unmeasured = append(report.Unmeasured, note)
 		}
 
-		if verdict.Code == regtypes.VerdictAdopted {
+		if verdict.Code == regtypes.VerdictAdopted && waiting == "" {
 			if track.Ecosystem == "internal" {
 				track.Current = verdict.Adopted
 				track.UpdatedAt = now
@@ -102,11 +106,34 @@ func (c *Controller) Evaluate(ctx context.Context, now time.Time) (Report, error
 			return Report{}, fmt.Errorf("evaluating %s: %w", track.Package, err)
 		}
 
+		if waiting != "" {
+			continue
+		}
+
 		report.Verdicts = append(report.Verdicts,
 			KeyedVerdict{Key: autoKey(track, now), Verdict: verdict})
 	}
 
 	return report, nil
+}
+
+func waitsForTheFeed(track regtypes.Track, verdict regtypes.Verdict, candidates []regtypes.Candidate) string {
+	if track.Ecosystem == "internal" || verdict.Code != regtypes.VerdictAdopted {
+		return ""
+	}
+
+	stays := "without a version"
+	if track.Current != "" {
+		stays = "at " + track.Current
+	}
+
+	for _, cand := range candidates {
+		if cand.Version == verdict.Adopted && cand.Outcome == regtypes.OutcomeUnreachable {
+			return fmt.Sprintf("%s. The package stays %s, and the next run asks again", unmeasuredLine(track, cand), stays)
+		}
+	}
+
+	return ""
 }
 
 func unmeasuredNote(track regtypes.Track, candidates []regtypes.Candidate, landing string) string {
