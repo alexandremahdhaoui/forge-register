@@ -25,6 +25,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-register/internal/adapter/dispatchadapter"
 	"github.com/alexandremahdhaoui/forge-register/internal/adapter/engineadapter"
 	"github.com/alexandremahdhaoui/forge-register/internal/adapter/gitprobeadapter"
+	"github.com/alexandremahdhaoui/forge-register/internal/adapter/httpadapter"
 	"github.com/alexandremahdhaoui/forge-register/internal/adapter/osvadapter"
 	"github.com/alexandremahdhaoui/forge-register/internal/adapter/registryadapter"
 	"github.com/alexandremahdhaoui/forge-register/internal/adapter/storeadapter"
@@ -39,15 +40,24 @@ import (
 var version = "dev"
 
 func main() {
-	dispatcher := dispatchadapter.New(http.DefaultClient, "", os.Getenv("GITHUB_TOKEN"))
+	var client *http.Client
 
 	driver := clidriver.New(clidriver.Deps{
 		Out:      os.Stdout,
 		ReadFile: os.ReadFile,
 		Now:      time.Now,
-		Build:    build,
+		Build: func(cfg config.Register) (*registercontroller.Controller, storeadapter.Store, error) {
+			timeLimit, err := cfg.Requests.LongestTime()
+			if err != nil {
+				return nil, nil, err
+			}
+
+			client = httpadapter.NewClient(timeLimit, cfg.Requests.MaxConsecutiveFailures)
+
+			return build(cfg, client)
+		},
 		Dispatch: func(ctx context.Context, repo string, request regtypes.Request) error {
-			return dispatcher.File(ctx, repo, request)
+			return dispatchadapter.New(client, "", os.Getenv("GITHUB_TOKEN")).File(ctx, repo, request)
 		},
 		RemoteHead: func(ctx context.Context, url string) (string, error) {
 			return gitprobeadapter.New().RemoteHead(ctx, url)
@@ -66,20 +76,17 @@ func main() {
 	}
 }
 
-func build(cfg config.Register) (*registercontroller.Controller, storeadapter.Store, error) {
+func build(cfg config.Register, client *http.Client) (*registercontroller.Controller, storeadapter.Store, error) {
 	caller := engineadapter.NewMCPCaller(engineversion.GetEffectiveVersion(version), os.Stderr)
 	store := storeadapter.New(caller, cfg.State.Engine, cfg.State.Spec)
 
-	registries := registryadapter.New(http.DefaultClient, registryadapter.BaseURLs{
+	registries := registryadapter.New(client, registryadapter.BaseURLs{
 		GoProxy: cfg.Registries.GoProxy,
 		Crates:  cfg.Registries.Crates,
 		PyPI:    cfg.Registries.PyPI,
 		NPM:     cfg.Registries.NPM,
 	})
-	// Warnings go to stderr, never stdout: stdout is the JSON-RPC transport
-	// when a command runs as an MCP engine. A feed that answered nothing has
-	// to be said out loud, and saying it down the wire breaks the protocol.
-	osv := osvadapter.New(http.DefaultClient, cfg.OSV.Base,
+	osv := osvadapter.New(client, cfg.OSV.Base,
 		osvadapter.WithWarner(func(format string, args ...any) {
 			fmt.Fprintf(os.Stderr, "WARN "+format+"\n", args...)
 		}))

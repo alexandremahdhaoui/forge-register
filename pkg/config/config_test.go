@@ -16,6 +16,7 @@ package config_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -99,4 +100,39 @@ params:
 `))
 	require.ErrorIs(t, err, config.ErrInvalid)
 	require.ErrorContains(t, err, "the go:// scheme is removed; use forge://")
+}
+
+func TestTheLimitsOfARequestAreBuiltInAndEachOneCanBeChangedAlone(t *testing.T) {
+	for _, c := range []struct {
+		settings    string
+		longestTime time.Duration
+		failures    int
+	}{
+		{"", 30 * time.Second, 3},
+		{"requests:\n  timeLimit: 1m30s\n", 90 * time.Second, 3},
+		{"requests:\n  maxConsecutiveFailures: 5\n", 30 * time.Second, 5},
+	} {
+		r, err := config.Parse([]byte(valid + c.settings))
+		require.NoError(t, err)
+
+		longestTime, err := r.Requests.LongestTime()
+		require.NoError(t, err)
+		require.Equal(t, c.longestTime, longestTime)
+		require.Equal(t, c.failures, r.Requests.MaxConsecutiveFailures)
+	}
+}
+
+func TestALimitThatEndsNoRequestIsRefusedByItsName(t *testing.T) {
+	for _, limits := range []string{"0s", "-1s"} {
+		_, err := config.Parse([]byte(valid + "requests:\n  timeLimit: " + limits + "\n"))
+		require.ErrorContains(t, err, "requests.timeLimit must be more than 0s")
+	}
+
+	_, err := config.Parse([]byte(valid + "requests:\n  maxConsecutiveFailures: 0\n"))
+	require.ErrorContains(t, err, "requests.maxConsecutiveFailures must be at least 1")
+
+	for _, limit := range []string{"soon", "30"} {
+		_, err = config.Parse([]byte(valid + "requests:\n  timeLimit: " + limit + "\n"))
+		require.ErrorContains(t, err, "timeLimit")
+	}
 }

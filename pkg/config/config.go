@@ -19,11 +19,17 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/alexandremahdhaoui/forge/pkg/documentcontroller"
 )
 
-const DefaultPath = "forge-register.yaml"
+const (
+	DefaultPath = "forge-register.yaml"
+
+	builtInTimeLimit              = "30s"
+	builtInMaxConsecutiveFailures = 3
+)
 
 var (
 	uriPattern = regexp.MustCompile(`^(forge|alias)://.+`)
@@ -36,6 +42,7 @@ type Register struct {
 	State      State      `json:"state"`
 	Registries Registries `json:"registries,omitempty"`
 	OSV        OSV        `json:"osv,omitempty"`
+	Requests   Requests   `json:"requests,omitempty"`
 	Params     Params     `json:"params"`
 }
 
@@ -55,6 +62,24 @@ type OSV struct {
 	Base string `json:"base,omitempty"`
 }
 
+type Requests struct {
+	TimeLimit              string `json:"timeLimit"`
+	MaxConsecutiveFailures int    `json:"maxConsecutiveFailures"`
+}
+
+func (r Requests) LongestTime() (time.Duration, error) {
+	limit, err := time.ParseDuration(r.TimeLimit)
+	if err != nil {
+		return 0, fmt.Errorf("requests.timeLimit %q is no length of time such as 30s or 1m30s", r.TimeLimit)
+	}
+
+	if limit <= 0 {
+		return 0, errors.New("requests.timeLimit must be more than 0s")
+	}
+
+	return limit, nil
+}
+
 type Params struct {
 	QuarantineDays       int    `json:"quarantineDays"`
 	AdmissionMaxSeverity string `json:"admissionMaxSeverity"`
@@ -65,7 +90,11 @@ type Params struct {
 }
 
 func Parse(data []byte) (Register, error) {
-	var r Register
+	r := Register{Requests: Requests{
+		TimeLimit:              builtInTimeLimit,
+		MaxConsecutiveFailures: builtInMaxConsecutiveFailures,
+	}}
+
 	if err := documentcontroller.DecodeStrict(DefaultPath, string(data), &r); err != nil {
 		return Register{}, fmt.Errorf("parsing register config: %w", err)
 	}
@@ -114,6 +143,14 @@ func (r Register) Validate() error {
 
 	if r.Params.MaxTracksPerPackage < 1 {
 		problems = append(problems, "params.maxTracksPerPackage must be at least 1")
+	}
+
+	if _, err := r.Requests.LongestTime(); err != nil {
+		problems = append(problems, err.Error())
+	}
+
+	if r.Requests.MaxConsecutiveFailures < 1 {
+		problems = append(problems, "requests.maxConsecutiveFailures must be at least 1")
 	}
 
 	if len(problems) > 0 {

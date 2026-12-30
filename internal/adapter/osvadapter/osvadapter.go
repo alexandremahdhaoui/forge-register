@@ -869,7 +869,10 @@ func (h *HTTP) severityFromAliases(ctx context.Context, aliases []string) regtyp
 	for _, alias := range aliases {
 		other, err := h.recordOf(ctx, alias)
 		if err != nil {
-			// An alias we cannot read is not a failure of this record.
+			if !errors.Is(err, ErrClientRequest) {
+				h.warn("nobody read the severity of the alias %s: %v", alias, err)
+			}
+
 			continue
 		}
 

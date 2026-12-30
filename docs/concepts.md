@@ -64,6 +64,30 @@ set them.
 | deprecatedGraceDays | How long a deprecated track resolves with a warning before it errors. |
 | maxTracksPerPackage | The budget of finer tracks per package. |
 
+## Limits of a request
+
+forge-register asks other servers for versions and for known security problems.
+Two limits end a run when such a server is silent. Both numbers are built in, and
+`requests` in `forge-register.yaml` changes them:
+
+```yaml
+requests:
+  timeLimit: 30s
+  maxConsecutiveFailures: 3
+```
+
+| Key | Built in | Governs |
+|---|---|---|
+| timeLimit | 30s | The longest time that one request can take, from the question to the last byte of the answer. |
+| maxConsecutiveFailures | 3 | The number of requests in a row that one server can leave without a complete answer. After this number, forge-register asks this server no more in the same run. |
+
+A server that answers with an error, for example with the status 503, gave an answer,
+so the second limit does not count this request.
+
+A version that nobody checked because of a limit gives a line that starts with
+`unmeasured`. The line names the limit, and the exit code stays 0. The next
+evaluation asks again.
+
 ## The two admission doors
 
 External packages enter by **policy**: discovery, severity vector,
