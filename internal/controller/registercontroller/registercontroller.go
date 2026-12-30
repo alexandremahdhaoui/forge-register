@@ -16,6 +16,7 @@ package registercontroller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -27,6 +28,8 @@ import (
 	"github.com/alexandremahdhaoui/forge-register/internal/controller/policycontroller"
 	"github.com/alexandremahdhaoui/forge-register/internal/types/regtypes"
 )
+
+var ErrUnchecked = errors.New("nobody could check the known security problems")
 
 type Controller struct {
 	store     storeadapter.Store
@@ -204,6 +207,10 @@ func (c *Controller) answer(ctx context.Context, request regtypes.Request, now t
 		return regtypes.Verdict{}, err
 	}
 
+	if err := refuseWithoutAnAnswerOfTheFeed(request, candidates); err != nil {
+		return regtypes.Verdict{}, err
+	}
+
 	var verdict regtypes.Verdict
 
 	switch request.Type {
@@ -225,6 +232,18 @@ func (c *Controller) answer(ctx context.Context, request regtypes.Request, now t
 	}
 
 	return verdict, nil
+}
+
+func refuseWithoutAnAnswerOfTheFeed(request regtypes.Request, candidates []regtypes.Candidate) error {
+	for _, candidate := range candidates {
+		if candidate.Outcome == regtypes.OutcomeUnreachable {
+			return fmt.Errorf("%w of %s:%s, so no version of this package enters the index: %s. "+
+				"The request stays open. Run the same command again",
+				ErrUnchecked, request.Ecosystem, request.Package, candidate.Reason)
+		}
+	}
+
+	return nil
 }
 
 func (c *Controller) answerOpenTrack(ctx context.Context, request regtypes.Request, candidates []regtypes.Candidate, now time.Time) (regtypes.Verdict, error) {

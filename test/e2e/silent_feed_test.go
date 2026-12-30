@@ -20,7 +20,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -70,4 +73,63 @@ func lines(text, start string) string {
 	}
 
 	return strings.Join(kept, "\n")
+}
+
+func TestASilentFeedRefusesARequestedVersionAndNeverStopsAPublishedOne(t *testing.T) {
+	up := &upstream{
+		vulns: map[string][]string{}, severity: map[string]string{},
+		pkg: "example-crate", ecosystem: "crates.io",
+	}
+	up.release("1.0.0", "2026-01-01T00:00:00Z")
+
+	healthy, err := url.Parse(up.serve(t))
+	require.NoError(t, err)
+
+	var silent atomic.Bool
+
+	silent.Store(true)
+
+	forward := httputil.NewSingleHostReverseProxy(healthy)
+	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if silent.Load() && strings.HasPrefix(r.URL.Path, "/v1/") {
+			_, _ = io.Copy(io.Discard, r.Body)
+
+			<-r.Context().Done()
+
+			return
+		}
+
+		forward.ServeHTTP(w, r)
+	}))
+	t.Cleanup(feed.Close)
+
+	register := newInstance(t, feed.URL)
+
+	settings, err := os.ReadFile(register.config)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(register.config, append(settings, []byte("requests:\n  timeLimit: 1s\n")...), 0o600))
+
+	out, err := register.forgeRegister(t, "add", "--reason", "needed", "rust:example-crate")
+	require.NoError(t, err, out)
+
+	out, err = register.forgeRegister(t, "process")
+	require.Error(t, err, out)
+	require.Contains(t, out, "nobody could check the known security problems of rust:example-crate")
+	require.Contains(t, out, feed.URL)
+	require.Contains(t, out, "no complete answer within 1s")
+	require.Contains(t, out, "Run the same command again")
+	require.NoDirExists(t, filepath.Join(register.dir, "index"))
+
+	out, err = register.forgeRegister(t, "publish", "--provenance", "abc", "internal:example.com/own", "v1.0.0")
+	require.NoError(t, err, out)
+
+	out, err = register.forgeRegister(t, "evaluate")
+	require.NoError(t, err, out)
+	require.Contains(t, out, "unmeasured internal:example.com/own v1.0.0")
+
+	silent.Store(false)
+
+	out, err = register.forgeRegister(t, "process")
+	require.NoError(t, err, out)
+	require.FileExists(t, filepath.Join(register.dir, "index", "rust", "example-crate", "1.json"))
 }

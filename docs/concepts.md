@@ -84,9 +84,16 @@ requests:
 A server that answers with an error, for example with the status 503, gave an answer,
 so the second limit does not count this request.
 
-A version that nobody checked because of a limit gives a line that starts with
-`unmeasured`. The line names the limit, and the exit code stays 0. The next
-evaluation asks again.
+What happens when the server with the known security problems gives no answer depends
+on the command:
+
+- `evaluate` prints a line that starts with `unmeasured` for each package that nobody
+  checked. The line names the reason, and the exit code stays 0. The next evaluation
+  asks again.
+- `process` refuses a request for a new package or for a new track. No version enters
+  the index, the exit code is 1, and the request stays open. Run the same command
+  again.
+- `publish` asks no server, because a version of your own packages enters by proof.
 
 ## The two admission doors
 
