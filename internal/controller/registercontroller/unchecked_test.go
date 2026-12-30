@@ -50,3 +50,31 @@ func TestARequestWithoutAnAnswerOfTheFeedIsRefusedAndStaysOpen(t *testing.T) {
 		})
 	}
 }
+
+func TestOneRequestWithoutAnAnswerOfTheFeedNeverStopsTheRequestsBehindIt(t *testing.T) {
+	h := newHarness(t)
+
+	pending := map[string]regtypes.Request{}
+	for _, name := range []string{"a-crate", "b-crate"} {
+		pending[name] = regtypes.Request{
+			Type: regtypes.RequestAdmission, Package: name, Ecosystem: "rust", Reason: "needed", CreatedAt: now,
+		}
+	}
+
+	h.store.EXPECT().PendingRequests(mock.Anything).Return(pending, nil).Once()
+	h.discovery.EXPECT().Discover(mock.Anything, "rust", "a-crate").Return([]regtypes.Candidate{{
+		Version: "1.0.0", ReleasedAt: days(30), Outcome: regtypes.OutcomeUnreachable, Reason: "the feed refused the request",
+	}}, "sha256:nothing", nil).Once()
+	h.discovery.EXPECT().Discover(mock.Anything, "rust", "b-crate").Return([]regtypes.Candidate{{
+		Version: "1.0.0", ReleasedAt: days(30), Outcome: regtypes.OutcomeClean,
+	}}, "sha256:snap", nil).Once()
+	h.store.EXPECT().Track(mock.Anything, "rust", "b-crate", "1").Return(regtypes.Track{}, false, nil).Once()
+	h.store.EXPECT().PutTrack(mock.Anything, mock.Anything).Return(nil).Once()
+	h.store.EXPECT().PutVerdict(mock.Anything, "b-crate", mock.Anything).Return(nil).Once()
+
+	report, err := h.c.Process(t.Context(), now)
+	require.ErrorIs(t, err, registercontroller.ErrUnchecked)
+	require.ErrorContains(t, err, "rust:a-crate")
+	require.NotContains(t, err.Error(), "b-crate")
+	require.Equal(t, 1, report.Adopted, "the run reports the version that entered, although it ends with an error")
+}

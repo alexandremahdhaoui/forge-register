@@ -179,10 +179,18 @@ func (c *Controller) Process(ctx context.Context, now time.Time) (Report, error)
 
 	sort.Strings(keys)
 
+	var unchecked []error
+
 	for _, key := range keys {
 		request := pending[key]
 
 		verdict, err := c.answer(ctx, request, now)
+		if errors.Is(err, ErrUnchecked) {
+			unchecked = append(unchecked, fmt.Errorf("processing %s: %w", key, err))
+
+			continue
+		}
+
 		if err != nil {
 			return Report{}, fmt.Errorf("processing %s: %w", key, err)
 		}
@@ -198,7 +206,7 @@ func (c *Controller) Process(ctx context.Context, now time.Time) (Report, error)
 		report.Verdicts = append(report.Verdicts, KeyedVerdict{Key: key, Verdict: verdict})
 	}
 
-	return report, nil
+	return report, errors.Join(unchecked...)
 }
 
 func (c *Controller) answer(ctx context.Context, request regtypes.Request, now time.Time) (regtypes.Verdict, error) {

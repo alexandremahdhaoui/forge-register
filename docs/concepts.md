@@ -91,8 +91,8 @@ on the command:
   checked. The line names the reason, and the exit code stays 0. The next evaluation
   asks again.
 - `process` refuses a request for a new package or for a new track. No version enters
-  the index, the exit code is 1, and the request stays open. Run the same command
-  again.
+  the index, the exit code is 1, and the request stays open. The other requests get their
+  answer in the same run. Run the same command again.
 - `publish` asks no server, because a version of your own packages enters by proof.
 
 ## The two admission doors

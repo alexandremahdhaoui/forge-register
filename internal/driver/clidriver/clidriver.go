@@ -388,9 +388,9 @@ func (d *Driver) publish(ctx context.Context, controller *registercontroller.Con
 }
 
 func (d *Driver) report(ctx context.Context, verb string, run func() (registercontroller.Report, error)) error {
-	report, err := run()
-	if err != nil {
-		return err
+	report, unchecked := run()
+	if unchecked != nil && !errors.Is(unchecked, registercontroller.ErrUnchecked) {
+		return unchecked
 	}
 
 	var b strings.Builder
@@ -418,5 +418,5 @@ func (d *Driver) report(ctx context.Context, verb string, run func() (registerco
 		return fmt.Errorf("writing the report: %w", err)
 	}
 
-	return nil
+	return unchecked
 }
