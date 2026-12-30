@@ -846,7 +846,7 @@ func TestEvaluateCountsWhatTheRecordsSay(t *testing.T) {
 	require.Empty(t, report.Failed)
 
 	require.Len(t, report.Unmeasured, 1)
-	require.Contains(t, report.Unmeasured[0], "typescript:typescript")
+	require.Contains(t, report.Unmeasured[0], "typescript:typescript 5.9.3 ")
 	require.Contains(t, report.Unmeasured[0], "too many queries")
 }
 

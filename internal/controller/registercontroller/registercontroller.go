@@ -141,7 +141,7 @@ func measured(cand regtypes.Candidate) bool {
 }
 
 func unmeasuredLine(track regtypes.Track, cand regtypes.Candidate) string {
-	return fmt.Sprintf("%s:%s %s: %s", track.Ecosystem, track.Package, cand.Outcome, cand.Reason)
+	return fmt.Sprintf("%s:%s %s %s: %s", track.Ecosystem, track.Package, cand.Version, cand.Outcome, cand.Reason)
 }
 
 func (c *Controller) candidatesFor(ctx context.Context, track regtypes.Track) ([]regtypes.Candidate, string, error) {
