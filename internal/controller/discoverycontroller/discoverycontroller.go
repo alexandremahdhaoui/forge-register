@@ -31,10 +31,6 @@ import (
 // Discoverer answers one package's candidates and the snapshot behind them.
 type Discoverer interface {
 	Discover(ctx context.Context, ecosystem, pkg string) ([]regtypes.Candidate, string, error)
-	// Refresh re-asks only the vulnerability feed over versions handed in:
-	// the path for tracks whose versions enter by proof rather than
-	// discovery, where the track's own current version is the candidate.
-	Refresh(ctx context.Context, ecosystem, pkg string, published []regtypes.Candidate) ([]regtypes.Candidate, string, error)
 }
 
 type Controller struct {
@@ -55,12 +51,6 @@ func (c *Controller) Discover(ctx context.Context, ecosystem, pkg string) ([]reg
 	}
 
 	return c.annotate(ctx, ecosystem, pkg, candidates)
-}
-
-// Refresh annotates versions the caller already holds - proof-published
-// ones - with fresh vectors, touching no registry.
-func (c *Controller) Refresh(ctx context.Context, ecosystem, pkg string, published []regtypes.Candidate) ([]regtypes.Candidate, string, error) {
-	return c.annotate(ctx, ecosystem, pkg, published)
 }
 
 func (c *Controller) annotate(ctx context.Context, ecosystem, pkg string, candidates []regtypes.Candidate) ([]regtypes.Candidate, string, error) {

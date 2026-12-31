@@ -496,8 +496,6 @@ func TestAFeedFailureHidesNoOtherTrack(t *testing.T) {
 		Return(nil, "", errors.New("status 404")).Once()
 	h.discovery.EXPECT().Discover(mock.Anything, "rust", "p").
 		Return([]regtypes.Candidate{{Version: "1.0.0", ReleasedAt: days(90)}}, "s", nil).Once()
-	h.discovery.EXPECT().Refresh(mock.Anything, "internal", "spec", mock.Anything).
-		Return([]regtypes.Candidate{}, "s2", nil).Once()
 	h.store.EXPECT().PutTrack(mock.Anything, mock.Anything).Return(nil).Twice()
 
 	report, err := h.c.Evaluate(context.Background(), now)
@@ -507,7 +505,7 @@ func TestAFeedFailureHidesNoOtherTrack(t *testing.T) {
 	require.Len(t, report.Verdicts, 2, "the broken feed hides nothing")
 }
 
-func TestAnInternalTrackWeighsOnlyTheVersionItIsOn(t *testing.T) {
+func TestAnInternalTrackKeepsItsVersionAndAsksNoServer(t *testing.T) {
 	h := newHarness(t)
 
 	track := regtypes.Track{
@@ -520,55 +518,21 @@ func TestAnInternalTrackWeighsOnlyTheVersionItIsOn(t *testing.T) {
 
 	h.store.EXPECT().Tracks(mock.Anything).Return([]regtypes.Track{track}, nil).Once()
 
-	var offered []regtypes.Candidate
-
-	h.discovery.EXPECT().Refresh(mock.Anything, "internal", "example.com/toolchain-member", mock.Anything).
-		RunAndReturn(func(_ context.Context, _, _ string, published []regtypes.Candidate) ([]regtypes.Candidate, string, error) {
-			offered = published
-
-			return []regtypes.Candidate{{
-				Version: track.Current, ReleasedAt: days(1), Outcome: regtypes.OutcomeClean,
-			}}, "sha256:snap", nil
-		}).Once()
-
-	h.store.EXPECT().PutTrack(mock.Anything, mock.Anything).Return(nil).Maybe()
-
-	_, err := h.c.Evaluate(context.Background(), now)
-	require.NoError(t, err)
-
-	require.Len(t, offered, 1)
-	require.Equal(t, track.Current, offered[0].Version)
-	require.Equal(t, days(1), offered[0].ReleasedAt)
-}
-
-func TestAnInternalDisclosureRaisesTheAdvisory(t *testing.T) {
-	h := newHarness(t)
-
-	const version = "v0.1.0-dev.r00000001.gaaaaaaaaaaaa"
-
-	track := regtypes.Track{
-		Package: "example.com/toolchain-member", Ecosystem: "internal", Prefix: "0",
-		Current: version, ReleasedAt: days(30),
-	}
-
-	h.store.EXPECT().Tracks(mock.Anything).Return([]regtypes.Track{track}, nil).Once()
-	h.discovery.EXPECT().Refresh(mock.Anything, "internal", "example.com/toolchain-member", mock.Anything).
-		Return([]regtypes.Candidate{
-			{
-				Version: version, ReleasedAt: days(30),
-				Vulns: regtypes.Vector{High: 1}, VulnIDs: []string{"GHSA-xxxx"}, Outcome: regtypes.OutcomeFindings,
-			},
-		}, "sha256:snap", nil).Once()
-
 	var written regtypes.Track
 
 	h.store.EXPECT().PutTrack(mock.Anything, mock.Anything).
 		Run(func(_ context.Context, tr regtypes.Track) { written = tr }).Return(nil).Once()
 
-	_, err := h.c.Evaluate(context.Background(), now)
+	report, err := h.c.Evaluate(context.Background(), now)
 	require.NoError(t, err)
-	require.NotNil(t, written.Advisory, "a disclosure on current must be loud")
-	require.Equal(t, []string{"GHSA-xxxx"}, written.Advisory.VulnIDs)
+
+	require.Equal(t, 1, report.Internal)
+	require.Empty(t, report.Unmeasured)
+	require.Equal(t, track.Current, written.Current)
+	require.Equal(t, track.ReleasedAt, written.ReleasedAt)
+	require.Equal(t, track.Provenance, written.Provenance)
+	require.Equal(t, regtypes.OutcomeNotFound, written.Outcome)
+	require.Contains(t, written.Reason, "no public database was asked")
 }
 
 func TestAPrereleaseLineIsNotASuccessor(t *testing.T) {

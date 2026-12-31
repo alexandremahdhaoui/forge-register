@@ -98,6 +98,11 @@ on the command:
   code is then 1.
 - `publish` asks no server, because a version of your own packages enters by proof.
 
+forge-register never sends the name of an internal package to a public registry or to
+the server with the known security problems. The name of a private repository therefore
+stays private. `evaluate` prints one line with the number of these packages, and their
+entries in the index have the outcome `not-found`.
+
 A request also stays open when the registry gives no answer or does not know the
 package. An open request has no verdict code, because nobody decided about the package
 yet. The error names each open request and what helps:

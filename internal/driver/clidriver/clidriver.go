@@ -404,12 +404,12 @@ func (d *Driver) report(ctx context.Context, verb string, run func() (registerco
 		fmt.Fprintf(&b, "feed-failure %s\n", failure)
 	}
 
-	// A track that aborted and a track the feed said nothing about are
-	// different, and the summary used to report only the first. A run could
-	// say "0 feed failures" while three records said the feed could not be
-	// reached, which reads as a clean run.
 	for _, unmeasured := range report.Unmeasured {
 		fmt.Fprintf(&b, "unmeasured %s\n", unmeasured)
+	}
+
+	if report.Internal > 0 {
+		fmt.Fprintf(&b, "internal packages that no public database was asked about: %d\n", report.Internal)
 	}
 
 	fmt.Fprintf(&b, "%s: %d verdicts, %d adopted, %d aborted, %d unmeasured\n",

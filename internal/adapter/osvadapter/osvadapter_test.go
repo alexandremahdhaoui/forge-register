@@ -32,7 +32,7 @@ import (
 func fmtWarn(format string, args ...any) string { return fmt.Sprintf(format, args...) }
 
 var toOSV = map[string]string{
-	"go": "Go", "internal": "Go", "rust": "crates.io",
+	"go": "Go", "rust": "crates.io",
 	"python": "PyPI", "typescript": "npm",
 }
 
@@ -664,7 +664,7 @@ func TestOneUnreadableRecordDoesNotAbortTheRun(t *testing.T) {
 
 func osvKey(ecosystem, pkg string) string {
 	switch ecosystem {
-	case "go", "internal":
+	case "go":
 		return "Go|" + pkg
 	case "rust":
 		return "crates.io|" + pkg

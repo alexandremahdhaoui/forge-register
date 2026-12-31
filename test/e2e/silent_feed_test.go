@@ -43,15 +43,25 @@ func TestASilentFeedEndsTheEvaluationAndEveryVersionStaysUnmeasured(t *testing.T
 	}))
 	t.Cleanup(silent.Close)
 
-	register := newInstance(t, silent.URL)
+	registry := &upstream{}
+	registry.release("1.0.0", "2026-01-01T00:00:00Z")
+
+	register := newInstance(t, registry.serve(t))
 
 	settings, err := os.ReadFile(register.config)
 	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(register.config,
-		append(settings, []byte("requests:\n  timeLimit: 200ms\n  maxConsecutiveFailures: 2\n")...), 0o600))
+
+	crates, afterwards, found := strings.Cut(string(settings), "osv:\n  base: ")
+	require.True(t, found)
+
+	_, params, found := strings.Cut(afterwards, "\n")
+	require.True(t, found)
+
+	require.NoError(t, os.WriteFile(register.config, []byte(crates+"osv:\n  base: "+silent.URL+"\n"+params+
+		"requests:\n  timeLimit: 200ms\n  maxConsecutiveFailures: 2\n"), 0o600))
 
 	for _, name := range []string{"one", "two", "three", "four"} {
-		out, err := register.forgeRegister(t, "publish", "--provenance", "abc", "internal:example.com/"+name, "v1.0.0")
+		out, err := register.forgeRegister(t, "publish", "--provenance", "abc", "rust:example-"+name, "1.0.0")
 		require.NoError(t, err, out)
 	}
 
@@ -125,7 +135,7 @@ func TestASilentFeedRefusesARequestedVersionAndNeverStopsAPublishedOne(t *testin
 
 	out, err = register.forgeRegister(t, "evaluate")
 	require.NoError(t, err, out)
-	require.Contains(t, out, "unmeasured internal:example.com/own v1.0.0")
+	require.Contains(t, out, "internal packages that no public database was asked about: 1\n")
 
 	silent.Store(false)
 

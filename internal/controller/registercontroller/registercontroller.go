@@ -55,6 +55,7 @@ type Report struct {
 	Adopted    int
 	Failed     []string
 	Unmeasured []string
+	Internal   int
 }
 
 func (c *Controller) Evaluate(ctx context.Context, now time.Time) (Report, error) {
@@ -84,7 +85,9 @@ func (c *Controller) Evaluate(ctx context.Context, now time.Time) (Report, error
 
 		waiting := waitsForTheFeed(track, verdict, candidates)
 
-		if waiting != "" {
+		if track.Ecosystem == "internal" {
+			report.Internal++
+		} else if waiting != "" {
 			report.Unmeasured = append(report.Unmeasured, waiting)
 		} else if note := unmeasuredNote(track, candidates, landing); note != "" {
 			report.Unmeasured = append(report.Unmeasured, note)
@@ -183,16 +186,16 @@ func (c *Controller) candidatesFor(ctx context.Context, track regtypes.Track) ([
 		return c.discovery.Discover(ctx, track.Ecosystem, track.Package)
 	}
 
-	published := []regtypes.Candidate{}
-	if track.Current != "" {
-		published = append(published, regtypes.Candidate{
-			Version:    track.Current,
-			ReleasedAt: track.ReleasedAt,
-			Vulns:      track.Vulns,
-		})
+	if track.Current == "" {
+		return nil, "", nil
 	}
 
-	return c.discovery.Refresh(ctx, track.Ecosystem, track.Package, published)
+	return []regtypes.Candidate{{
+		Version:    track.Current,
+		ReleasedAt: track.ReleasedAt,
+		Outcome:    regtypes.OutcomeNotFound,
+		Reason:     "this package is internal, so no public database was asked about it",
+	}}, "", nil
 }
 
 func (c *Controller) Process(ctx context.Context, now time.Time) (Report, error) {
