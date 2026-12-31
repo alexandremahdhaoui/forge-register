@@ -29,6 +29,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-register/internal/adapter/osvadapter"
 	"github.com/alexandremahdhaoui/forge-register/internal/adapter/registryadapter"
 	"github.com/alexandremahdhaoui/forge-register/internal/adapter/storeadapter"
+	"github.com/alexandremahdhaoui/forge-register/internal/controller/catalogcontroller"
 	"github.com/alexandremahdhaoui/forge-register/internal/controller/discoverycontroller"
 	"github.com/alexandremahdhaoui/forge-register/internal/controller/registercontroller"
 	"github.com/alexandremahdhaoui/forge-register/internal/driver/clidriver"
@@ -42,11 +43,9 @@ var version = "dev"
 func main() {
 	var client *http.Client
 
-	driver := clidriver.New(clidriver.Deps{
-		Out:      os.Stdout,
-		ReadFile: os.ReadFile,
-		Now:      time.Now,
-		Build: func(cfg config.Register) (*registercontroller.Controller, storeadapter.Store, error) {
+	catalog := catalogcontroller.New(catalogcontroller.Ports{
+		Now: time.Now,
+		Open: func(cfg config.Register) (*registercontroller.Controller, storeadapter.Store, error) {
 			timeLimit, err := cfg.Requests.LongestTime()
 			if err != nil {
 				return nil, nil, err
@@ -64,8 +63,10 @@ func main() {
 		},
 	})
 
+	driver := clidriver.New(clidriver.Deps{Out: os.Stdout, ReadFile: os.ReadFile, Catalog: catalog})
+
 	if err := driver.Run(context.Background(), os.Args[1:]); err != nil {
-		if errors.Is(err, clidriver.ErrUsage) {
+		if errors.Is(err, catalogcontroller.ErrUsage) {
 			fmt.Fprintln(os.Stderr, err)
 			fmt.Fprintln(os.Stderr, clidriver.Usage())
 			os.Exit(2)

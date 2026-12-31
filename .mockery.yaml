@@ -48,6 +48,13 @@ packages:
     interfaces:
       Querier:
 
+  github.com/alexandremahdhaoui/forge-register/internal/controller/catalogcontroller:
+    config:
+      dir: internal/mocks/catalogcontrollermock
+      pkgname: catalogcontrollermock
+    interfaces:
+      Controller:
+
   github.com/alexandremahdhaoui/forge-register/internal/controller/discoverycontroller:
     config:
       dir: internal/mocks/discoverycontrollermock
