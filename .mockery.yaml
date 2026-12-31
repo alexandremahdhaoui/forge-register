@@ -46,7 +46,7 @@ packages:
       dir: internal/mocks/osvadaptermock
       pkgname: osvadaptermock
     interfaces:
-      Querier:
+      Feed:
 
   github.com/alexandremahdhaoui/forge-register/internal/controller/catalogcontroller:
     config:
@@ -54,6 +54,13 @@ packages:
       pkgname: catalogcontrollermock
     interfaces:
       Controller:
+
+  github.com/alexandremahdhaoui/forge-register/internal/controller/findingscontroller:
+    config:
+      dir: internal/mocks/findingscontrollermock
+      pkgname: findingscontrollermock
+    interfaces:
+      Querier:
 
   github.com/alexandremahdhaoui/forge-register/internal/controller/discoverycontroller:
     config:

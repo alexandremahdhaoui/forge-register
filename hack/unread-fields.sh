@@ -38,7 +38,10 @@ records = json.load(open("testdata/osv-records.json"))["records"]
 
 # Paths the parser reads. Taken from the struct tags in the adapter, so this
 # list cannot drift from the code: a tag removed here shows up as unread.
-source = Path("internal/adapter/osvadapter/osvadapter.go").read_text()
+source = "\n".join(
+    file.read_text() for file in Path("internal/adapter/osvadapter").glob("*.go")
+    if not file.name.endswith("_test.go")
+)
 read = set(re.findall(r'json:"([a-z_]+)"', source))
 
 # Paths we have looked at and decided not to read. Each one needs a reason,

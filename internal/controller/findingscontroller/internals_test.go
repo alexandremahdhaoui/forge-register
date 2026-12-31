@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package osvadapter
+package findingscontroller
 
 import (
 	"context"
@@ -23,13 +23,22 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"testing"
 
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/alexandremahdhaoui/forge-register/internal/adapter/osvadapter"
+	"github.com/alexandremahdhaoui/forge-register/internal/mocks/osvadaptermock"
+	"github.com/alexandremahdhaoui/forge-register/internal/types/feedtypes"
 	"github.com/alexandremahdhaoui/forge-register/internal/types/regtypes"
 )
+
+const maxQueriesPerBatch = 1000
+
+func over(address string) *Controller {
+	return New(osvadapter.New(nil, address), func(string, ...any) {})
+}
 
 // Small rules that no captured record happens to exercise, each of which
 // could be deleted with every other test still green.
@@ -38,16 +47,16 @@ import (
 // feeds is what the severity gate reads, so a double count promotes a finding
 // into a class the feed never assigned it.
 func TestARecordCoveringOnePackageTwiceCountsOnce(t *testing.T) {
-	r := record{ID: "GHSA-twice", Affected: []affected{
-		{Name: "p", Ecosystem: "Go", Ranges: []versionRange{{
-			Type: "SEMVER", Events: []rangeEvent{{Introduced: "0"}, {Fixed: "2.0.0"}},
+	r := feedtypes.Record{ID: "GHSA-twice", Affected: []feedtypes.Affected{
+		{Name: "p", Ecosystem: "Go", Ranges: []feedtypes.Range{{
+			Type: "SEMVER", Events: []feedtypes.Event{{Introduced: "0"}, {Fixed: "2.0.0"}},
 		}}},
-		{Name: "p", Ecosystem: "Go", Ranges: []versionRange{{
-			Type: "SEMVER", Events: []rangeEvent{{Introduced: "0"}, {Fixed: "3.0.0"}},
+		{Name: "p", Ecosystem: "Go", Ranges: []feedtypes.Range{{
+			Type: "SEMVER", Events: []feedtypes.Event{{Introduced: "0"}, {Fixed: "3.0.0"}},
 		}}},
 	}}
 
-	got := (&HTTP{}).match(t.Context(), []record{r}, "Go", "p", "1.0.0")
+	got := (&Controller{}).match(t.Context(), []feedtypes.Record{r}, "Go", "p", "1.0.0")
 	require.Len(t, got, 1)
 	require.Equal(t, regtypes.Vector{High: 1}, regtypes.VectorOf(got))
 }
@@ -55,19 +64,10 @@ func TestARecordCoveringOnePackageTwiceCountsOnce(t *testing.T) {
 // The feed can name the same id twice in one package answer. Reading it twice
 // costs a fetch and double-counts the finding.
 func TestARepeatedIDIsReadOnce(t *testing.T) {
-	var all batchResult
+	feed := osvadaptermock.NewMockFeed(t)
+	feed.EXPECT().Record(mock.Anything, "GHSA-1").Return(feedtypes.Record{ID: "GHSA-1"}, nil).Once()
 
-	all.Vulns = append(all.Vulns,
-		struct {
-			ID string `json:"id"`
-		}{ID: "GHSA-1"},
-		struct {
-			ID string `json:"id"`
-		}{ID: "GHSA-1"})
-
-	h := &HTTP{records: map[string]record{"GHSA-1": {ID: "GHSA-1"}}}
-
-	got, err := h.recordsOf(t.Context(), all)
+	got, err := (&Controller{feed: feed}).validRecords(t.Context(), []string{"GHSA-1", "GHSA-1"})
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 }
@@ -75,14 +75,14 @@ func TestARepeatedIDIsReadOnce(t *testing.T) {
 // Findings come back in a stable order. A verdict that reorders between runs
 // is a diff nobody can read.
 func TestFindingsAreOrdered(t *testing.T) {
-	mk := func(id string) record {
-		return record{ID: id, Affected: []affected{{
+	mk := func(id string) feedtypes.Record {
+		return feedtypes.Record{ID: id, Affected: []feedtypes.Affected{{
 			Name: "p", Ecosystem: "Go",
-			Ranges: []versionRange{{Type: "SEMVER", Events: []rangeEvent{{Introduced: "0"}}}},
+			Ranges: []feedtypes.Range{{Type: "SEMVER", Events: []feedtypes.Event{{Introduced: "0"}}}},
 		}}}
 	}
 
-	got := (&HTTP{}).match(t.Context(), []record{mk("GHSA-z"), mk("GHSA-a"), mk("GHSA-m")},
+	got := (&Controller{}).match(t.Context(), []feedtypes.Record{mk("GHSA-z"), mk("GHSA-a"), mk("GHSA-m")},
 		"Go", "p", "1.0.0")
 
 	require.Equal(t, []string{"GHSA-a", "GHSA-m", "GHSA-z"},
@@ -97,18 +97,18 @@ func TestAnEcosystemSuffixIsNotPartOfTheEcosystem(t *testing.T) {
 	require.Equal(t, "Alpine", baseEcosystem("Alpine:v3.18"))
 	require.Equal(t, "Go", baseEcosystem("Go"))
 
-	r := record{ID: "DEBIAN-1", Affected: []affected{{
+	r := feedtypes.Record{ID: "DEBIAN-1", Affected: []feedtypes.Affected{{
 		Name: "linux", Ecosystem: "Debian:11",
-		Ranges: []versionRange{{Type: "ECOSYSTEM", Events: []rangeEvent{{Introduced: "0"}}}},
+		Ranges: []feedtypes.Range{{Type: "ECOSYSTEM", Events: []feedtypes.Event{{Introduced: "0"}}}},
 	}}}
 
-	require.Len(t, (&HTTP{}).match(t.Context(), []record{r}, "Debian", "linux", "1.0"), 1)
+	require.Len(t, (&Controller{}).match(t.Context(), []feedtypes.Record{r}, "Debian", "linux", "1.0"), 1)
 }
 
 // An import entry with no path is not an import scope. Carrying the empty
 // string would read as a package everything imports.
 func TestAnEmptyImportPathIsNotAScope(t *testing.T) {
-	v := vulnOf(record{ID: "GO-1"}, affected{Imports: []string{"", "a/b", ""}}, "why")
+	v := vulnOf(feedtypes.Record{ID: "GO-1"}, feedtypes.Affected{Imports: []string{"", "a/b", ""}}, "why")
 	require.Equal(t, []string{"a/b"}, v.AffectedImports)
 }
 
@@ -125,154 +125,6 @@ func TestTheSnapshotDigestIsOrderIndependent(t *testing.T) {
 			"stored beside it rather than inferred from it")
 }
 
-// CVSS v3, at the band edges and on the metrics most easily dropped.
-func TestCVSSScoringMatchesTheSpecification(t *testing.T) {
-	for _, tc := range []struct {
-		vector string
-		want   regtypes.Severity
-		why    string
-	}{
-		{"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", regtypes.SeverityCritical, "9.8"},
-		{
-			"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H", regtypes.SeverityCritical,
-			"10.0: the scope multiplier is what takes it there",
-		},
-		{
-			"CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:L/I:L/A:N", regtypes.SeverityMedium,
-			"6.4 under changed scope, where the privileges table differs",
-		},
-		{"CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:L/A:N", regtypes.SeverityMedium, "5.4"},
-		{"CVSS:3.1/AV:L/AC:H/PR:H/UI:R/S:U/C:L/I:N/A:N", regtypes.SeverityLow, "1.8"},
-		{
-			"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N", regtypes.SeverityLow,
-			"no impact at all scores zero",
-		},
-		{"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N", regtypes.SeverityHigh, "7.5"},
-		// The other two band edges. Only 9.0 was pinned, so moving high to
-		// 7.5 or medium to 4.5 changed nothing any test could see - and a
-		// score landing exactly on a boundary is the one place a consumer
-		// most needs the answer to be the published one.
-		{
-			"CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:L/A:L", regtypes.SeverityHigh,
-			"exactly 7.0, the low edge of high",
-		},
-		{
-			"CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:C/C:L/I:N/A:N", regtypes.SeverityMedium,
-			"exactly 4.0, the low edge of medium",
-		},
-
-		// The three below sit on a band edge and each isolates one rule.
-		// Every one of them was scored a whole band low before, and no
-		// vector in the captured set is close enough to notice.
-		{
-			"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:L/A:N", regtypes.SeverityCritical,
-			"9.3 with the scope multiplier, 8.7 without it",
-		},
-		{
-			"CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:L/A:L", regtypes.SeverityCritical,
-			"9.1 with the changed-scope privileges table, 8.8 with the unchanged one",
-		},
-		{
-			"CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:C/C:H/I:H/A:L", regtypes.SeverityCritical,
-			"9.0 rounding up as CVSS requires, 8.9 rounding to nearest",
-		},
-	} {
-		t.Run(tc.why, func(t *testing.T) {
-			got, ok := severityOfVector("CVSS_V3", tc.vector)
-			require.True(t, ok)
-			require.Equal(t, tc.want, got)
-		})
-	}
-
-	_, ok := severityOfVector("CVSS_V4",
-		"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N")
-	require.False(t, ok,
-		"v4's base score is a lookup table, not a formula; inventing one is worse "+
-			"than admitting we have none")
-
-	_, ok = severityOfVector("CVSS_V3", "nonsense")
-	require.False(t, ok)
-}
-
-// Every word a database publishes, including the one spelled two ways.
-func TestEveryPublishedSeverityWordIsRead(t *testing.T) {
-	for word, want := range map[string]regtypes.Severity{
-		"CRITICAL": regtypes.SeverityCritical,
-		"HIGH":     regtypes.SeverityHigh,
-		"MODERATE": regtypes.SeverityMedium,
-		"MEDIUM":   regtypes.SeverityMedium,
-		"LOW":      regtypes.SeverityLow,
-		"":         "",
-		"unusual":  "",
-	} {
-		require.Equal(t, want, severityOfWord(word), "word %q", word)
-	}
-}
-
-// Every record marked severitySource "cvss" in the expectations also carries
-// a GHSA alias publishing the same word. So the alias fallback reproduced the
-// expected answer on its own, and gutting the CVSS parser left both
-// integration tests green - including the one that counts sources, because
-// counting a source is not checking which one answered.
-//
-// Cut the aliases and the database_specific word out of those records and the
-// vector is the only thing left that can answer.
-func TestACVSSAnsweredRecordNeedsNoAlias(t *testing.T) {
-	rawIn, err := os.ReadFile("../../../testdata/osv-records.json")
-	require.NoError(t, err)
-
-	var in struct {
-		Records map[string]json.RawMessage `json:"records"`
-	}
-
-	require.NoError(t, json.Unmarshal(rawIn, &in))
-
-	rawWant, err := os.ReadFile("../../../testdata/osv-expected.json")
-	require.NoError(t, err)
-
-	var want struct {
-		Parse map[string]struct {
-			Severity       string `json:"severity"`
-			SeveritySource string `json:"severitySource"`
-		} `json:"parse"`
-	}
-
-	require.NoError(t, json.Unmarshal(rawWant, &want))
-
-	checked := 0
-
-	for id, p := range want.Parse {
-		if p.SeveritySource != "cvss" {
-			continue
-		}
-
-		var doc map[string]any
-		require.NoError(t, json.Unmarshal(in.Records[id], &doc))
-
-		delete(doc, "aliases")
-		delete(doc, "database_specific")
-
-		stripped, err := json.Marshal(doc)
-		require.NoError(t, err)
-
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			_, _ = w.Write(stripped)
-		}))
-
-		rec, err := New(nil, srv.URL).fetchRecord(context.Background(), id)
-		srv.Close()
-		require.NoError(t, err)
-
-		require.Equal(t, p.Severity, string(rec.Severity),
-			"%s has no alias and no database_specific word left, so its CVSS "+
-				"vector is the only thing that can answer", id)
-
-		checked++
-	}
-
-	require.Positive(t, checked, "the fixture must contain CVSS-answered records")
-}
-
 // Four lines nothing drove, each of which reads as a correct answer when it
 // is wrong.
 func TestTheFeedsOwnFailuresAreErrors(t *testing.T) {
@@ -285,7 +137,7 @@ func TestTheFeedsOwnFailuresAreErrors(t *testing.T) {
 		}))
 		t.Cleanup(srv.Close)
 
-		answers, _, err := New(nil, srv.URL).
+		answers, _, err := over(srv.URL).
 			Vulns(context.Background(), "go", "p", []string{"v1.0.0"})
 		require.NoError(t, err)
 
@@ -305,7 +157,7 @@ func TestTheFeedsOwnFailuresAreErrors(t *testing.T) {
 		}))
 		t.Cleanup(srv.Close)
 
-		answers, _, err := New(nil, srv.URL).
+		answers, _, err := over(srv.URL).
 			Vulns(context.Background(), "go", "p", []string{"v1.0.0"})
 		require.NoError(t, err)
 		require.Equal(t, regtypes.OutcomeUnreachable, answers["v1.0.0"].Outcome)
@@ -336,7 +188,7 @@ func TestACleanAnswerStillDigestsToSomething(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	answers, snapshot, err := New(nil, srv.URL).
+	answers, snapshot, err := over(srv.URL).
 		Vulns(context.Background(), "go", "p", []string{"v1.0.0"})
 	require.NoError(t, err)
 	require.Equal(t, regtypes.OutcomeClean, answers["v1.0.0"].Outcome)
@@ -351,30 +203,11 @@ func TestEqualVersionsPutIntroducedFirst(t *testing.T) {
 	// the walk sets inside on introduced and clears it on fixed, so the
 	// order of the two decides the answer. Sorting fixed first reports the
 	// version clean.
-	sorted := sortedEvents([]rangeEvent{{Fixed: "1.0.0"}, {Introduced: "1.0.0"}})
+	sorted := sortedEvents([]feedtypes.Event{{Fixed: "1.0.0"}, {Introduced: "1.0.0"}})
 	require.Equal(t, "1.0.0", sorted[0].Introduced)
 	require.Equal(t, "1.0.0", sorted[1].Fixed)
 }
 
-func TestNoImpactIsLowWhateverTheArithmeticSays(t *testing.T) {
-	// All-none impact under changed scope rounds to 4.0, which is medium.
-	// CVSS defines a zero-impact vector as 0.0, and the guard is what says
-	// so; without it a vector that affects nothing reads as medium.
-	got, ok := severityOfVector("CVSS_V3", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:N/I:N/A:N")
-	require.True(t, ok)
-	require.Equal(t, regtypes.SeverityLow, got)
-}
-
-// OSV caps a querybatch at 1000 queries and answers 400 past it. The
-// register sends one query per published version, so a package crosses the
-// cap the moment it has published a thousand releases - and the packages
-// that get there are the oldest, most depended upon and most attacked.
-//
-// Three tracks in a real workspace were silently unmeasured this way:
-// typescript at 3809 versions, @types/node at 2358, typescript-eslint at
-// 1549. Nothing blocked, because an unmeasured package warns rather than
-// blocks, so the gate stopped covering exactly the packages it most needed
-// to cover and the pipeline stayed green.
 func TestABatchLargerThanTheFeedAcceptsIsSplit(t *testing.T) {
 	const versions = 2500
 
@@ -415,7 +248,7 @@ func TestABatchLargerThanTheFeedAcceptsIsSplit(t *testing.T) {
 		list[i] = fmt.Sprintf("1.0.%d", i)
 	}
 
-	answers, _, err := New(nil, srv.URL).Vulns(context.Background(), "typescript", "p", list)
+	answers, _, err := over(srv.URL).Vulns(context.Background(), "typescript", "p", list)
 	require.NoError(t, err)
 	require.Len(t, answers, versions)
 
@@ -440,7 +273,7 @@ func TestARefusalIsNotAnOutage(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	answers, _, err := New(nil, srv.URL).
+	answers, _, err := over(srv.URL).
 		Vulns(context.Background(), "go", "p", []string{"v1.0.0"})
 	require.NoError(t, err)
 
@@ -464,7 +297,7 @@ func TestAnOutageStillReadsAsAnOutage(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	answers, _, err := New(nil, srv.URL).
+	answers, _, err := over(srv.URL).
 		Vulns(context.Background(), "go", "p", []string{"v1.0.0"})
 	require.NoError(t, err)
 	require.Contains(t, answers["v1.0.0"].Reason, "could not be reached")
@@ -490,7 +323,7 @@ func TestARefusedRecordIsNotAnOutage(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	answers, _, err := New(nil, srv.URL).
+	answers, _, err := over(srv.URL).
 		Vulns(context.Background(), "go", "p", []string{"v1.0.0"})
 	require.NoError(t, err)
 
@@ -560,7 +393,7 @@ func TestEveryVersionGetsItsOwnAnswerAcrossChunks(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	answers, _, err := New(nil, srv.URL).Vulns(context.Background(), "go", "p", list)
+	answers, _, err := over(srv.URL).Vulns(context.Background(), "go", "p", list)
 	require.NoError(t, err)
 	require.Len(t, answers, versions)
 

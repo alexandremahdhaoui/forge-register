@@ -23,8 +23,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/alexandremahdhaoui/forge-register/internal/adapter/osvadapter"
 	"github.com/alexandremahdhaoui/forge-register/internal/adapter/registryadapter"
+	"github.com/alexandremahdhaoui/forge-register/internal/controller/findingscontroller"
 	"github.com/alexandremahdhaoui/forge-register/internal/types/regtypes"
 )
 
@@ -35,13 +35,13 @@ type Discoverer interface {
 
 type Controller struct {
 	registries registryadapter.Lister
-	osv        osvadapter.Querier
+	findings   findingscontroller.Querier
 }
 
 var _ Discoverer = (*Controller)(nil)
 
-func New(registries registryadapter.Lister, osv osvadapter.Querier) *Controller {
-	return &Controller{registries: registries, osv: osv}
+func New(registries registryadapter.Lister, findings findingscontroller.Querier) *Controller {
+	return &Controller{registries: registries, findings: findings}
 }
 
 func (c *Controller) Discover(ctx context.Context, ecosystem, pkg string) ([]regtypes.Candidate, string, error) {
@@ -59,7 +59,7 @@ func (c *Controller) annotate(ctx context.Context, ecosystem, pkg string, candid
 		versions = append(versions, c.Version)
 	}
 
-	vulns, snapshot, err := c.osv.Vulns(ctx, ecosystem, pkg, versions)
+	vulns, snapshot, err := c.findings.Vulns(ctx, ecosystem, pkg, versions)
 	if err != nil {
 		return nil, "", fmt.Errorf("discovering %s:%s: %w", ecosystem, pkg, err)
 	}

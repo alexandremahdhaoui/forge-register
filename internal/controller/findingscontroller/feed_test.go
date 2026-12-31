@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package osvadapter_test
+package findingscontroller_test
 
 import (
 	"encoding/json"

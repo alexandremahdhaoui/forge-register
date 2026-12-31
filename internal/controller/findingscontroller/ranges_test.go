@@ -12,16 +12,18 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package osvadapter
+package findingscontroller
 
 import (
-	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/alexandremahdhaoui/forge-register/internal/adapter/osvadapter"
+	"github.com/alexandremahdhaoui/forge-register/internal/types/feedtypes"
 )
 
 // The range walk, against the OSV specification rather than against captured
@@ -32,29 +34,29 @@ import (
 // paths, and both were wrong. The cases below come from the specification's
 // own reference algorithm. They are stated, not captured, and say so.
 func TestTheRangeWalkFollowsTheSpecification(t *testing.T) {
-	ev := func(kind, version string) rangeEvent {
+	ev := func(kind, version string) feedtypes.Event {
 		switch kind {
 		case "introduced":
-			return rangeEvent{Introduced: version}
+			return feedtypes.Event{Introduced: version}
 		case "fixed":
-			return rangeEvent{Fixed: version}
+			return feedtypes.Event{Fixed: version}
 		case "last":
-			return rangeEvent{LastAffected: version}
+			return feedtypes.Event{LastAffected: version}
 		default:
-			return rangeEvent{Limit: version}
+			return feedtypes.Event{Limit: version}
 		}
 	}
 
-	block := func(events ...rangeEvent) affected {
-		return affected{
+	block := func(events ...feedtypes.Event) feedtypes.Affected {
+		return feedtypes.Affected{
 			Name: "p", Ecosystem: "Go",
-			Ranges: []versionRange{{Type: "SEMVER", Events: events}},
+			Ranges: []feedtypes.Range{{Type: "SEMVER", Events: events}},
 		}
 	}
 
 	for _, tc := range []struct {
 		name    string
-		a       affected
+		a       feedtypes.Affected
 		version string
 		want    bool
 		why     string
@@ -122,21 +124,21 @@ func TestTheRangeWalkFollowsTheSpecification(t *testing.T) {
 		},
 		{
 			name: "a GIT range answers nothing about a semver",
-			a: affected{Name: "p", Ecosystem: "Go", Ranges: []versionRange{{
+			a: feedtypes.Affected{Name: "p", Ecosystem: "Go", Ranges: []feedtypes.Range{{
 				Type:   "GIT",
-				Events: []rangeEvent{ev("introduced", "0")},
+				Events: []feedtypes.Event{ev("introduced", "0")},
 			}}},
 			version: "1.0.0", want: false,
 			why: "comparing a version against a commit hash is meaningless",
 		},
 		{
 			name:    "an explicit versions list is an exact membership test",
-			a:       affected{Name: "p", Ecosystem: "Go", Versions: []string{"1.0.0", "1.0.2"}},
+			a:       feedtypes.Affected{Name: "p", Ecosystem: "Go", Versions: []string{"1.0.0", "1.0.2"}},
 			version: "1.0.1", want: false,
 		},
 		{
 			name:    "and matches whatever the ecosystem writes for the same version",
-			a:       affected{Name: "p", Ecosystem: "Go", Versions: []string{"v1.0.0"}},
+			a:       feedtypes.Affected{Name: "p", Ecosystem: "Go", Versions: []string{"v1.0.0"}},
 			version: "1.0.0", want: true,
 		},
 		{
@@ -204,9 +206,7 @@ func TestTheRangeWalkReadsTheWireShape(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	h := New(nil, srv.URL)
-
-	rec, err := h.fetchRecord(context.Background(), "X-1")
+	rec, err := osvadapter.New(nil, srv.URL).Record(t.Context(), "X-1")
 	require.NoError(t, err)
 	require.Len(t, rec.Affected, 1)
 

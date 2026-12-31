@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package osvadapter_test
+package findingscontroller_test
 
 import (
 	"context"
@@ -25,7 +25,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/alexandremahdhaoui/forge-register/internal/adapter/osvadapter"
 	"github.com/alexandremahdhaoui/forge-register/internal/types/regtypes"
 )
 
@@ -46,7 +45,7 @@ func TestTheParserAgreesWithASecondReadingOfTheSameBytes(t *testing.T) {
 	require.Len(t, in.Packages, want.Counts.Packages)
 
 	f := newFeed(t, in, 0)
-	q := osvadapter.New(nil, f.URL, osvadapter.WithWarner(func(string, ...any) {}))
+	q := newFindings(f.URL, warner(func(string, ...any) {}))
 
 	checked, unknown := 0, 0
 
@@ -102,7 +101,7 @@ func TestTheOneRealFindingReadsWhole(t *testing.T) {
 	in, _ := load(t)
 
 	f := newFeed(t, in, 0)
-	q := osvadapter.New(nil, f.URL, osvadapter.WithWarner(func(string, ...any) {}))
+	q := newFindings(f.URL, warner(func(string, ...any) {}))
 
 	answers, digest, err := q.Vulns(context.Background(), "go", "golang.org/x/crypto", []string{"v0.55.0"})
 	require.NoError(t, err)
@@ -133,7 +132,7 @@ func TestAnEmptyAnswerIsNotACleanAnswer(t *testing.T) {
 
 	var warnings []string
 
-	q := osvadapter.New(nil, f.URL, osvadapter.WithWarner(func(format string, args ...any) {
+	q := newFindings(f.URL, warner(func(format string, args ...any) {
 		warnings = append(warnings, format)
 	}))
 
@@ -182,7 +181,7 @@ func TestAnAdvisoryWithNoFixCoversEveryFutureVersion(t *testing.T) {
 	in, _ := load(t)
 
 	f := newFeed(t, in, 0)
-	q := osvadapter.New(nil, f.URL, osvadapter.WithWarner(func(string, ...any) {}))
+	q := newFindings(f.URL, warner(func(string, ...any) {}))
 
 	for _, version := range []string{"v0.55.0", "v9.9.9", "v1000.0.0"} {
 		answers, _, err := q.Vulns(context.Background(), "go", "golang.org/x/crypto", []string{version})
@@ -208,7 +207,7 @@ func TestAnUnreachableFeedIsNotACleanAnswer(t *testing.T) {
 
 	var warnings []string
 
-	q := osvadapter.New(nil, down.URL, osvadapter.WithWarner(func(format string, args ...any) {
+	q := newFindings(down.URL, warner(func(format string, args ...any) {
 		warnings = append(warnings, format)
 	}))
 
@@ -234,7 +233,7 @@ func TestTheRangeWalkAgreesWithTheFeedWhenTheFeedIsRight(t *testing.T) {
 
 	var warnings []string
 
-	q := osvadapter.New(nil, f.URL, osvadapter.WithWarner(func(format string, args ...any) {
+	q := newFindings(f.URL, warner(func(format string, args ...any) {
 		warnings = append(warnings, format)
 	}))
 
@@ -259,7 +258,7 @@ func TestAVersionThatIsNotAVersionIsRefused(t *testing.T) {
 	in, _ := load(t)
 
 	f := newFeed(t, in, 0)
-	q := osvadapter.New(nil, f.URL, osvadapter.WithWarner(func(string, ...any) {}))
+	q := newFindings(f.URL, warner(func(string, ...any) {}))
 
 	_, _, err := q.Vulns(context.Background(), "go", "golang.org/x/crypto", []string{"not-a-version"})
 	require.ErrorContains(t, err, "is not a version")
@@ -283,7 +282,7 @@ func TestADisagreementIsAlwaysReported(t *testing.T) {
 
 	var warnings []string
 
-	q := osvadapter.New(nil, f.URL, osvadapter.WithWarner(func(format string, args ...any) {
+	q := newFindings(f.URL, warner(func(format string, args ...any) {
 		warnings = append(warnings, fmtWarn(format, args...))
 	}))
 
@@ -312,7 +311,7 @@ func TestARecordTheRangesDoNotSupportIsDroppedAndNamed(t *testing.T) {
 
 	var warnings []string
 
-	q := osvadapter.New(nil, f.URL, osvadapter.WithWarner(func(format string, args ...any) {
+	q := newFindings(f.URL, warner(func(format string, args ...any) {
 		warnings = append(warnings, fmtWarn(format, args...))
 	}))
 
@@ -333,7 +332,7 @@ func TestPaginationFollowsEveryTokenAndStops(t *testing.T) {
 
 	// Two records a page against a package carrying dozens forces many rounds.
 	f := newFeed(t, in, 2)
-	q := osvadapter.New(nil, f.URL, osvadapter.WithWarner(func(string, ...any) {}))
+	q := newFindings(f.URL, warner(func(string, ...any) {}))
 
 	var expected []string
 
@@ -373,7 +372,7 @@ func TestAWithdrawnRecordGatesNothing(t *testing.T) {
 	require.Positive(t, withdrawn, "the captured set must contain a withdrawn record to prove this")
 
 	f := newFeed(t, in, 0)
-	q := osvadapter.New(nil, f.URL, osvadapter.WithWarner(func(string, ...any) {}))
+	q := newFindings(f.URL, warner(func(string, ...any) {}))
 
 	_, want := load(t)
 
@@ -403,7 +402,7 @@ func TestEveryCapturedRecordIsParsedWhole(t *testing.T) {
 	in, want := load(t)
 
 	f := newFeed(t, in, 0)
-	q := osvadapter.New(nil, f.URL, osvadapter.WithWarner(func(string, ...any) {}))
+	q := newFindings(f.URL, warner(func(string, ...any) {}))
 
 	require.Greater(t, len(want.Probes), 200, "the sweep must reach most of the captured set")
 
@@ -455,7 +454,7 @@ func TestLastAffectedClosesARangeWithoutNamingAFix(t *testing.T) {
 	in, _ := load(t)
 
 	f := newFeed(t, in, 0)
-	q := osvadapter.New(nil, f.URL, osvadapter.WithWarner(func(string, ...any) {}))
+	q := newFindings(f.URL, warner(func(string, ...any) {}))
 
 	// GHSA-9crc-q9x8-hgqq covers vitest up to and including 0.0.125, with no
 	// fixed event anywhere in the range.
@@ -508,7 +507,7 @@ func TestAWithdrawnRecordNeverGates(t *testing.T) {
 	require.Equal(t, []string{"4.18.2"}, want.Parse[id].Fixed)
 
 	f := newFeed(t, in, 0)
-	q := osvadapter.New(nil, f.URL, osvadapter.WithWarner(func(string, ...any) {}))
+	q := newFindings(f.URL, warner(func(string, ...any) {}))
 
 	answers, _, err := q.Vulns(context.Background(), "typescript", pkg, []string{version})
 	require.NoError(t, err)
@@ -534,7 +533,7 @@ func TestReadingAPackageCostsOneFetchPerRecord(t *testing.T) {
 	in, want := load(t)
 
 	f := newFeed(t, in, 0)
-	q := osvadapter.New(nil, f.URL, osvadapter.WithWarner(func(string, ...any) {}))
+	q := newFindings(f.URL, warner(func(string, ...any) {}))
 
 	const pkg = "golang.org/x/crypto"
 
@@ -578,7 +577,7 @@ func TestTheCVSSStepPaysForItselfInFetches(t *testing.T) {
 	in, want := load(t)
 
 	f := newFeed(t, in, 0)
-	q := osvadapter.New(nil, f.URL, osvadapter.WithWarner(func(string, ...any) {}))
+	q := newFindings(f.URL, warner(func(string, ...any) {}))
 
 	byPackage := map[string][]string{}
 	for _, p := range want.Probes {
@@ -647,7 +646,7 @@ func TestOneUnreadableRecordDoesNotAbortTheRun(t *testing.T) {
 
 	var warnings []string
 
-	q := osvadapter.New(nil, f.URL, osvadapter.WithWarner(func(format string, args ...any) {
+	q := newFindings(f.URL, warner(func(format string, args ...any) {
 		warnings = append(warnings, fmtWarn(format, args...))
 	}))
 

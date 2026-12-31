@@ -31,6 +31,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-register/internal/adapter/storeadapter"
 	"github.com/alexandremahdhaoui/forge-register/internal/controller/catalogcontroller"
 	"github.com/alexandremahdhaoui/forge-register/internal/controller/discoverycontroller"
+	"github.com/alexandremahdhaoui/forge-register/internal/controller/findingscontroller"
 	"github.com/alexandremahdhaoui/forge-register/internal/controller/registercontroller"
 	"github.com/alexandremahdhaoui/forge-register/internal/driver/clidriver"
 	"github.com/alexandremahdhaoui/forge-register/internal/types/regtypes"
@@ -87,14 +88,13 @@ func build(cfg config.Register, client *http.Client) (*registercontroller.Contro
 		PyPI:    cfg.Registries.PyPI,
 		NPM:     cfg.Registries.NPM,
 	})
-	osv := osvadapter.New(client, cfg.OSV.Base,
-		osvadapter.WithWarner(func(format string, args ...any) {
-			fmt.Fprintf(os.Stderr, "WARN "+format+"\n", args...)
-		}))
+	findings := findingscontroller.New(osvadapter.New(client, cfg.OSV.Base), func(format string, args ...any) {
+		fmt.Fprintf(os.Stderr, "WARN "+format+"\n", args...)
+	})
 
 	controller := registercontroller.New(
 		store,
-		discoverycontroller.New(registries, osv),
+		discoverycontroller.New(registries, findings),
 		regtypes.Params{
 			QuarantineDays:       cfg.Params.QuarantineDays,
 			AdmissionMaxSeverity: regtypes.Severity(cfg.Params.AdmissionMaxSeverity),

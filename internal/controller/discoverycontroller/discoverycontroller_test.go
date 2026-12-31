@@ -24,7 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/alexandremahdhaoui/forge-register/internal/controller/discoverycontroller"
-	"github.com/alexandremahdhaoui/forge-register/internal/mocks/osvadaptermock"
+	"github.com/alexandremahdhaoui/forge-register/internal/mocks/findingscontrollermock"
 	"github.com/alexandremahdhaoui/forge-register/internal/mocks/registryadaptermock"
 	"github.com/alexandremahdhaoui/forge-register/internal/types/regtypes"
 )
@@ -39,7 +39,7 @@ func TestDiscoverMergesVersionsWithTheirVulns(t *testing.T) {
 			{Version: "1.1.0", ReleasedAt: at},
 		}, nil).Once()
 
-	osv := osvadaptermock.NewMockQuerier(t)
+	osv := findingscontrollermock.NewMockQuerier(t)
 	osv.EXPECT().Vulns(mock.Anything, "rust", "example-crate", []string{"1.0.0", "1.1.0"}).
 		Return(map[string]regtypes.Answer{
 			"1.0.0": {
@@ -75,7 +75,7 @@ func TestDiscoverWrapsEitherFailure(t *testing.T) {
 
 	registries := registryadaptermock.NewMockLister(t)
 	registries.EXPECT().Versions(mock.Anything, "rust", "x").Return(nil, boom).Once()
-	osv := osvadaptermock.NewMockQuerier(t)
+	osv := findingscontrollermock.NewMockQuerier(t)
 
 	_, _, err := discoverycontroller.New(registries, osv).Discover(context.Background(), "rust", "x")
 	require.ErrorIs(t, err, boom)

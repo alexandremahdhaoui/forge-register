@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package osvadapter_test
+package findingscontroller_test
 
 import (
 	"io"
@@ -22,7 +22,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/alexandremahdhaoui/forge-register/internal/adapter/osvadapter"
 	"github.com/alexandremahdhaoui/forge-register/internal/types/regtypes"
 )
 
@@ -46,7 +45,7 @@ func TestAnAliasThatNobodyCouldReadGetsALineAndAnAliasThatDoesNotExistGetsNone(t
 
 		var warnings []string
 
-		q := osvadapter.New(feed.Client(), feed.URL, osvadapter.WithWarner(func(format string, args ...any) {
+		q := newFindings(feed.URL, warner(func(format string, args ...any) {
 			warnings = append(warnings, fmtWarn(format, args...))
 		}))
 
@@ -71,7 +70,7 @@ func TestOnlyARequestThatTheFeedAlwaysRefusesIsRefused(t *testing.T) {
 	} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
 
-		answers, _, err := osvadapter.New(nil, server.URL, osvadapter.WithWarner(func(string, ...any) {})).
+		answers, _, err := newFindings(server.URL, warner(func(string, ...any) {})).
 			Vulns(t.Context(), "rust", "x", []string{"1.0.0"})
 		require.NoError(t, err)
 		require.Equal(t, regtypes.OutcomeUnreachable, answers["1.0.0"].Outcome)
