@@ -33,6 +33,8 @@ import (
 // ErrEcosystem names an ecosystem no adapter serves.
 var ErrEcosystem = errors.New("unknown ecosystem")
 
+var ErrUnknownPackage = errors.New("the registry does not know this package")
+
 // Lister lists upstream releases of one package.
 type Lister interface {
 	Versions(ctx context.Context, ecosystem, pkg string) ([]regtypes.Candidate, error)
@@ -220,6 +222,10 @@ func (h *HTTP) get(ctx context.Context, u string, raw *[]byte) error {
 		return fmt.Errorf("fetching %s: %w", u, err)
 	}
 	defer func() { _ = res.Body.Close() }()
+
+	if res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusGone {
+		return fmt.Errorf("fetching %s: status %d: %w", u, res.StatusCode, ErrUnknownPackage)
+	}
 
 	if res.StatusCode != http.StatusOK {
 		return fmt.Errorf("fetching %s: status %d", u, res.StatusCode)

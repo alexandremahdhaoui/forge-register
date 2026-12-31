@@ -228,7 +228,9 @@ func (h *HTTP) Vulns(ctx context.Context, ecosystem, pkg string, versions []stri
 		h.warn("%s %s: %s - nothing was checked", ecosystem, pkg, reason)
 
 		for _, v := range versions {
-			out[v] = regtypes.Answer{Outcome: regtypes.OutcomeUnreachable, Reason: reason}
+			out[v] = regtypes.Answer{
+				Outcome: regtypes.OutcomeUnreachable, Reason: reason, Refused: errors.Is(err, ErrClientRequest),
+			}
 		}
 
 		return out, digestOf(nil), nil
@@ -267,7 +269,9 @@ func (h *HTTP) Vulns(ctx context.Context, ecosystem, pkg string, versions []stri
 		h.warn("%s %s: %s - nothing was checked", ecosystem, pkg, reason)
 
 		for _, v := range versions {
-			out[v] = regtypes.Answer{Outcome: regtypes.OutcomeUnreachable, Reason: reason}
+			out[v] = regtypes.Answer{
+				Outcome: regtypes.OutcomeUnreachable, Reason: reason, Refused: errors.Is(err, ErrClientRequest),
+			}
 		}
 
 		return out, digestOf(nil), nil
@@ -960,7 +964,7 @@ func statusError(what, u string, res *http.Response) error {
 		said = "no message"
 	}
 
-	if res.StatusCode >= 400 && res.StatusCode < 500 {
+	if res.StatusCode >= 400 && res.StatusCode < 500 && res.StatusCode != http.StatusTooManyRequests {
 		return fmt.Errorf("%w: %s %s: status %d: %s",
 			ErrClientRequest, what, u, res.StatusCode, said)
 	}

@@ -160,3 +160,49 @@ func TestASilentFeedRefusesARequestedVersionAndNeverStopsAPublishedOne(t *testin
 	require.NoError(t, err, out)
 	require.Contains(t, versionOf("rust", "example-crate"), `"current":"1.1.0"`)
 }
+
+func TestARequestForAnUnknownPackageNeverStopsTheWorkForAllOthers(t *testing.T) {
+	up := &upstream{
+		vulns: map[string][]string{}, severity: map[string]string{},
+		pkg: "example-crate", ecosystem: "crates.io",
+	}
+	up.release("1.0.0", "2026-01-01T00:00:00Z")
+
+	known, err := url.Parse(up.serve(t))
+	require.NoError(t, err)
+
+	forward := httputil.NewSingleHostReverseProxy(known)
+	registry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/a-typing-mistake") {
+			http.NotFound(w, r)
+
+			return
+		}
+
+		forward.ServeHTTP(w, r)
+	}))
+	t.Cleanup(registry.Close)
+
+	register := newInstance(t, registry.URL)
+
+	for _, name := range []string{"a-typing-mistake", "example-crate"} {
+		out, err := register.forgeRegister(t, "add", "--reason", "needed", "rust:"+name)
+		require.NoError(t, err, out)
+	}
+
+	out, err := register.forgeRegister(t, "apply")
+	require.Error(t, err, out)
+	require.FileExists(t, filepath.Join(register.dir, "index", "rust", "example-crate", "1.json"))
+	require.Contains(t, out, "\nevaluate: 1 verdicts", "apply evaluates although one request stays open")
+
+	_, advice, found := strings.Cut(out, "so remove the file ")
+	require.True(t, found, out)
+
+	file := filepath.Join(register.dir, strings.TrimSpace(advice))
+	require.FileExists(t, file, "the advice names the file of the request")
+	run(t, register.dir, "git", "rm", "-q", strings.TrimSpace(advice))
+	run(t, register.dir, "git", "commit", "-q", "-m", "remove the request")
+
+	out, err = register.forgeRegister(t, "apply")
+	require.NoError(t, err, out)
+}

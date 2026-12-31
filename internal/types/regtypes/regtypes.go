@@ -151,6 +151,7 @@ const (
 type Answer struct {
 	Outcome Outcome
 	Reason  string
+	Refused bool
 	Vulns   []Vuln
 }
 
@@ -194,6 +195,7 @@ type Candidate struct {
 	// the feed to the file. A zero vector means nothing on its own.
 	Outcome Outcome
 	Reason  string
+	Refused bool
 
 	// What a consumer needs in order to decide, carried from the records
 	// rather than asserted downstream. FixedIn empty means the feed names no

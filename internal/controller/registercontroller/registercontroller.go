@@ -23,13 +23,17 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/alexandremahdhaoui/forge-register/internal/adapter/registryadapter"
 	"github.com/alexandremahdhaoui/forge-register/internal/adapter/storeadapter"
 	"github.com/alexandremahdhaoui/forge-register/internal/controller/discoverycontroller"
 	"github.com/alexandremahdhaoui/forge-register/internal/controller/policycontroller"
 	"github.com/alexandremahdhaoui/forge-register/internal/types/regtypes"
 )
 
-var ErrUnchecked = errors.New("nobody could check the known security problems")
+var (
+	ErrRequestOpen = errors.New("a request got no answer")
+	ErrUnchecked   = errors.New("nobody could check the known security problems")
+)
 
 type Controller struct {
 	store     storeadapter.Store
@@ -206,14 +210,12 @@ func (c *Controller) Process(ctx context.Context, now time.Time) (Report, error)
 
 	sort.Strings(keys)
 
-	var unchecked []error
+	var open []error
 
 	for _, key := range keys {
-		request := pending[key]
-
-		verdict, err := c.answer(ctx, request, now)
-		if errors.Is(err, ErrUnchecked) {
-			unchecked = append(unchecked, fmt.Errorf("processing %s: %w", key, err))
+		verdict, err := c.answer(ctx, key, pending[key], now)
+		if errors.Is(err, ErrRequestOpen) {
+			open = append(open, fmt.Errorf("processing %s: %w", key, err))
 
 			continue
 		}
@@ -233,17 +235,23 @@ func (c *Controller) Process(ctx context.Context, now time.Time) (Report, error)
 		report.Verdicts = append(report.Verdicts, KeyedVerdict{Key: key, Verdict: verdict})
 	}
 
-	return report, errors.Join(unchecked...)
+	return report, errors.Join(open...)
 }
 
-func (c *Controller) answer(ctx context.Context, request regtypes.Request, now time.Time) (regtypes.Verdict, error) {
+func (c *Controller) answer(ctx context.Context, key string, request regtypes.Request, now time.Time) (regtypes.Verdict, error) {
 	candidates, snapshot, err := c.discovery.Discover(ctx, request.Ecosystem, request.Package)
 	if err != nil {
-		return regtypes.Verdict{}, err
+		staysTheSame := errors.Is(err, registryadapter.ErrUnknownPackage) || errors.Is(err, registryadapter.ErrEcosystem)
+
+		return regtypes.Verdict{}, requestStaysOpen(key, err, staysTheSame)
 	}
 
-	if err := refuseWithoutAnAnswerOfTheFeed(request, candidates); err != nil {
-		return regtypes.Verdict{}, err
+	for _, candidate := range candidates {
+		if candidate.Outcome == regtypes.OutcomeUnreachable {
+			return regtypes.Verdict{}, requestStaysOpen(key,
+				fmt.Errorf("%w of %s:%s, so no version of this package enters the index: %s",
+					ErrUnchecked, request.Ecosystem, request.Package, candidate.Reason), candidate.Refused)
+		}
 	}
 
 	var verdict regtypes.Verdict
@@ -269,16 +277,13 @@ func (c *Controller) answer(ctx context.Context, request regtypes.Request, now t
 	return verdict, nil
 }
 
-func refuseWithoutAnAnswerOfTheFeed(request regtypes.Request, candidates []regtypes.Candidate) error {
-	for _, candidate := range candidates {
-		if candidate.Outcome == regtypes.OutcomeUnreachable {
-			return fmt.Errorf("%w of %s:%s, so no version of this package enters the index: %s. "+
-				"The request stays open. Run the same command again",
-				ErrUnchecked, request.Ecosystem, request.Package, candidate.Reason)
-		}
+func requestStaysOpen(key string, cause error, staysTheSame bool) error {
+	advice := "Run the same command again"
+	if staysTheSame {
+		advice = "The answer is the same each time, so remove the file " + storeadapter.RequestFile(key)
 	}
 
-	return nil
+	return fmt.Errorf("%w: %w. The request stays open. %s", ErrRequestOpen, cause, advice)
 }
 
 func (c *Controller) answerOpenTrack(ctx context.Context, request regtypes.Request, candidates []regtypes.Candidate, now time.Time) (regtypes.Verdict, error) {

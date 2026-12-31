@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/alexandremahdhaoui/forge-register/internal/adapter/osvadapter"
+	"github.com/alexandremahdhaoui/forge-register/internal/types/regtypes"
 )
 
 func TestAnAliasThatNobodyCouldReadGetsALineAndAnAliasThatDoesNotExistGetsNone(t *testing.T) {
@@ -59,5 +60,23 @@ func TestAnAliasThatNobodyCouldReadGetsALineAndAnAliasThatDoesNotExistGetsNone(t
 			require.Contains(t, warnings[0], "nobody read the severity of the alias CVE-1")
 			require.Contains(t, warnings[0], "503")
 		}
+	}
+}
+
+func TestOnlyARequestThatTheFeedAlwaysRefusesIsRefused(t *testing.T) {
+	for status, refused := range map[int]bool{
+		http.StatusBadRequest:          true,
+		http.StatusTooManyRequests:     false,
+		http.StatusInternalServerError: false,
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
+
+		answers, _, err := osvadapter.New(nil, server.URL, osvadapter.WithWarner(func(string, ...any) {})).
+			Vulns(t.Context(), "rust", "x", []string{"1.0.0"})
+		require.NoError(t, err)
+		require.Equal(t, regtypes.OutcomeUnreachable, answers["1.0.0"].Outcome)
+		require.Equal(t, refused, answers["1.0.0"].Refused, "status %d", status)
+
+		server.Close()
 	}
 }

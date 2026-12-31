@@ -135,15 +135,16 @@ func (d *Driver) Run(ctx context.Context, args []string) error {
 			Requester: *requester, Dispatch: *dispatch,
 		}, now)
 	case "apply":
-		if err := d.report(ctx, "process", func() (registercontroller.Report, error) {
+		open := d.report(ctx, "process", func() (registercontroller.Report, error) {
 			return controller.Process(ctx, now)
-		}); err != nil {
-			return err
+		})
+		if open != nil && !errors.Is(open, registercontroller.ErrRequestOpen) {
+			return open
 		}
 
-		return d.report(ctx, "evaluate", func() (registercontroller.Report, error) {
+		return errors.Join(open, d.report(ctx, "evaluate", func() (registercontroller.Report, error) {
 			return controller.Evaluate(ctx, now)
-		})
+		}))
 	case "process":
 		return d.report(ctx, "process", func() (registercontroller.Report, error) {
 			return controller.Process(ctx, now)
@@ -388,9 +389,9 @@ func (d *Driver) publish(ctx context.Context, controller *registercontroller.Con
 }
 
 func (d *Driver) report(ctx context.Context, verb string, run func() (registercontroller.Report, error)) error {
-	report, unchecked := run()
-	if unchecked != nil && !errors.Is(unchecked, registercontroller.ErrUnchecked) {
-		return unchecked
+	report, open := run()
+	if open != nil && !errors.Is(open, registercontroller.ErrRequestOpen) {
+		return open
 	}
 
 	var b strings.Builder
@@ -418,5 +419,5 @@ func (d *Driver) report(ctx context.Context, verb string, run func() (registerco
 		return fmt.Errorf("writing the report: %w", err)
 	}
 
-	return unchecked
+	return open
 }

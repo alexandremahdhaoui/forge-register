@@ -93,8 +93,19 @@ on the command:
   asks again.
 - `process` refuses a request for a new package or for a new track. No version enters
   the index, the exit code is 1, and the request stays open. The other requests get their
-  answer in the same run. Run the same command again.
+  answer in the same run.
+- `apply` runs `process` and then `evaluate`, also when a request stays open. The exit
+  code is then 1.
 - `publish` asks no server, because a version of your own packages enters by proof.
+
+A request also stays open when the registry gives no answer or does not know the
+package. An open request has no verdict code, because nobody decided about the package
+yet. The error names each open request and what helps:
+
+- Run the same command again when a server gave no answer.
+- Remove the file of the request, for example `request/rust/serde/1798675200-admission.json`,
+  when the answer is the same each time. An unknown package and a request that a server
+  refuses are such cases.
 
 ## The two admission doors
 

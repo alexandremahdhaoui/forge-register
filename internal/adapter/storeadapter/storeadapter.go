@@ -38,6 +38,10 @@ const (
 	KindVerdict = "verdict"
 )
 
+func RequestFile(key string) string {
+	return KindRequest + "/" + key + ".json"
+}
+
 // Store reads and writes register records.
 type Store interface {
 	Track(ctx context.Context, ecosystem, pkg, prefix string) (regtypes.Track, bool, error)

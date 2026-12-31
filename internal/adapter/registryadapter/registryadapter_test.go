@@ -16,6 +16,7 @@ package registryadapter_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -146,4 +147,20 @@ func TestEveryRegistryRequestIdentifiesItself(t *testing.T) {
 	require.Len(t, got, 1)
 
 	require.Contains(t, <-seen, "forge-register")
+}
+
+func TestOnlyAMissingPackageIsAnUnknownPackage(t *testing.T) {
+	for status, unknown := range map[int]bool{
+		http.StatusNotFound:            true,
+		http.StatusGone:                true,
+		http.StatusTooManyRequests:     false,
+		http.StatusInternalServerError: false,
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
+
+		_, err := registryadapter.New(nil, registryadapter.BaseURLs{Crates: server.URL}).Versions(t.Context(), "rust", "x")
+		require.Equal(t, unknown, errors.Is(err, registryadapter.ErrUnknownPackage), "status %d", status)
+
+		server.Close()
+	}
 }

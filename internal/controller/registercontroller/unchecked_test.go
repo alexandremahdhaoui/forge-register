@@ -16,14 +16,19 @@ package registercontroller_test
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/alexandremahdhaoui/forge-register/internal/adapter/registryadapter"
 	"github.com/alexandremahdhaoui/forge-register/internal/controller/registercontroller"
 	"github.com/alexandremahdhaoui/forge-register/internal/types/regtypes"
 )
+
+var errRegistryIsDown = errors.New("status 503")
 
 func TestARequestWithoutAnAnswerOfTheFeedIsRefusedAndStaysOpen(t *testing.T) {
 	for name, request := range map[string]regtypes.Request{
@@ -114,4 +119,66 @@ func TestANewerVersionWithoutAnAnswerOfTheFeedWaitsForTheNextRun(t *testing.T) {
 			require.Equal(t, []string{"rust:example-crate 1.1.0 unreachable: " + reason + ". " + tc.stays}, report.Unmeasured)
 		})
 	}
+}
+
+func TestAnOpenRequestSaysWhatHelpsAndTheNextRequestGetsItsAnswer(t *testing.T) {
+	unreachable := func(refused bool) []regtypes.Candidate {
+		return []regtypes.Candidate{{
+			Version: "1.0.0", ReleasedAt: days(30), Outcome: regtypes.OutcomeUnreachable, Reason: "status", Refused: refused,
+		}}
+	}
+
+	runAgain := "The request stays open. Run the same command again"
+	removeTheFile := "The request stays open. The answer is the same each time, so remove the file request/rust/a-crate/1-admission.json"
+
+	for name, tc := range map[string]struct {
+		candidates []regtypes.Candidate
+		err        error
+		cause      error
+		advice     string
+	}{
+		"the feed gives no answer":               {candidates: unreachable(false), cause: registercontroller.ErrUnchecked, advice: runAgain},
+		"the feed refuses the request":           {candidates: unreachable(true), cause: registercontroller.ErrUnchecked, advice: removeTheFile},
+		"the registry gives no answer":           {err: errRegistryIsDown, cause: errRegistryIsDown, advice: runAgain},
+		"the registry does not know the package": {err: registryadapter.ErrUnknownPackage, cause: registryadapter.ErrUnknownPackage, advice: removeTheFile},
+		"no registry exists for the ecosystem":   {err: registryadapter.ErrEcosystem, cause: registryadapter.ErrEcosystem, advice: removeTheFile},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+
+			requestOf := func(pkg string) regtypes.Request {
+				return regtypes.Request{Type: regtypes.RequestAdmission, Package: pkg, Ecosystem: "rust", Reason: "needed", CreatedAt: now}
+			}
+
+			h.store.EXPECT().PendingRequests(mock.Anything).Return(map[string]regtypes.Request{
+				"rust/a-crate/1-admission": requestOf("a-crate"),
+				"rust/b-crate/2-admission": requestOf("b-crate"),
+			}, nil).Once()
+			h.discovery.EXPECT().Discover(mock.Anything, "rust", "a-crate").Return(tc.candidates, "sha256:nothing", tc.err).Once()
+			h.discovery.EXPECT().Discover(mock.Anything, "rust", "b-crate").Return(nil, "sha256:snap", nil).Once()
+			h.store.EXPECT().PutVerdict(mock.Anything, "rust/b-crate/2-admission", mock.Anything).Return(nil).Once()
+
+			report, err := h.c.Process(t.Context(), now)
+			require.ErrorIs(t, err, registercontroller.ErrRequestOpen)
+			require.ErrorIs(t, err, tc.cause)
+			require.ErrorContains(t, err, "processing rust/a-crate/1-admission")
+			require.True(t, strings.HasSuffix(err.Error(), tc.advice), err.Error())
+			require.Len(t, report.Verdicts, 1)
+		})
+	}
+}
+
+func TestAnErrorOfTheStoreStillStopsTheRun(t *testing.T) {
+	h := newHarness(t)
+
+	h.store.EXPECT().PendingRequests(mock.Anything).Return(map[string]regtypes.Request{
+		"rust/a-crate/1-admission": {Type: regtypes.RequestAdmission, Package: "a-crate", Ecosystem: "rust"},
+		"rust/b-crate/2-admission": {Type: regtypes.RequestAdmission, Package: "b-crate", Ecosystem: "rust"},
+	}, nil).Once()
+	h.discovery.EXPECT().Discover(mock.Anything, "rust", "a-crate").Return(nil, "sha256:snap", nil).Once()
+	h.store.EXPECT().PutVerdict(mock.Anything, "rust/a-crate/1-admission", mock.Anything).Return(errors.New("the disk is full")).Once()
+
+	_, err := h.c.Process(t.Context(), now)
+	require.ErrorContains(t, err, "the disk is full")
+	require.NotErrorIs(t, err, registercontroller.ErrRequestOpen)
 }

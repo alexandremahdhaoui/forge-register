@@ -79,6 +79,7 @@ func (c *Controller) annotate(ctx context.Context, ecosystem, pkg string, candid
 		candidates[i].Vulns = regtypes.VectorOf(answer.Vulns)
 		candidates[i].Outcome = answer.Outcome
 		candidates[i].Reason = answer.Reason
+		candidates[i].Refused = answer.Refused
 		candidates[i].VulnIDs = nil
 		candidates[i].VulnSeverities = nil
 		candidates[i].FixedIn = nil
