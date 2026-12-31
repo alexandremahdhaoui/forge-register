@@ -206,6 +206,7 @@ func TestProcessAdmitsANewPackage(t *testing.T) {
 
 	h.store.EXPECT().PendingRequests(mock.Anything).
 		Return(map[string]regtypes.Request{key: request}, nil).Once()
+	h.store.EXPECT().Tracks(mock.Anything).Return(nil, nil).Once()
 	h.discovery.EXPECT().Discover(mock.Anything, "rust", "example-crate").
 		Return([]regtypes.Candidate{{Version: "1.0.0", ReleasedAt: days(30)}}, "sha256:snap", nil).Once()
 	h.store.EXPECT().Track(mock.Anything, "rust", "example-crate", "1").
@@ -261,6 +262,7 @@ func assertProcessAdmits(t *testing.T, lower, higher regtypes.Candidate, prefix,
 
 			h.store.EXPECT().PendingRequests(mock.Anything).
 				Return(map[string]regtypes.Request{key: request}, nil).Once()
+			h.store.EXPECT().Tracks(mock.Anything).Return(nil, nil).Once()
 			h.discovery.EXPECT().Discover(mock.Anything, "rust", "example-crate").
 				Return(discovered, "sha256:snap", nil).Once()
 			h.store.EXPECT().Track(mock.Anything, "rust", "example-crate", prefix).
@@ -295,6 +297,7 @@ func TestProcessRejectsWithoutTouchingTheIndex(t *testing.T) {
 
 	h.store.EXPECT().PendingRequests(mock.Anything).
 		Return(map[string]regtypes.Request{key: request}, nil).Once()
+	h.store.EXPECT().Tracks(mock.Anything).Return(nil, nil).Once()
 	h.discovery.EXPECT().Discover(mock.Anything, "rust", "example-crate").
 		Return([]regtypes.Candidate{{Version: "1.0.0", ReleasedAt: days(30)}}, "sha256:snap", nil).Once()
 
@@ -327,6 +330,7 @@ func TestProcessOpensAMaintainedTrack(t *testing.T) {
 
 	h.store.EXPECT().PendingRequests(mock.Anything).
 		Return(map[string]regtypes.Request{key: request}, nil).Once()
+	h.store.EXPECT().Tracks(mock.Anything).Return(nil, nil).Once()
 	h.discovery.EXPECT().Discover(mock.Anything, "go", "example.com/pkg").
 		Return(candidates, "sha256:snap", nil).Once()
 	h.store.EXPECT().TracksOf(mock.Anything, "go", "example.com/pkg").
@@ -468,6 +472,7 @@ func TestAnAdmissionBehindTheTrackMovesNothing(t *testing.T) {
 
 	h.store.EXPECT().PendingRequests(mock.Anything).
 		Return(map[string]regtypes.Request{key: request}, nil).Once()
+	h.store.EXPECT().Tracks(mock.Anything).Return(nil, nil).Once()
 	h.discovery.EXPECT().Discover(mock.Anything, "rust", "example-crate").
 		Return([]regtypes.Candidate{
 			{Version: "1.0.0", ReleasedAt: days(90)},

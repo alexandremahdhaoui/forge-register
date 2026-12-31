@@ -43,6 +43,7 @@ func TestARequestWithoutAnAnswerOfTheFeedIsRefusedAndStaysOpen(t *testing.T) {
 
 			h.store.EXPECT().PendingRequests(mock.Anything).
 				Return(map[string]regtypes.Request{registercontroller.RequestKey(request, now): request}, nil).Once()
+			h.store.EXPECT().Tracks(mock.Anything).Return(nil, nil).Once()
 			h.discovery.EXPECT().Discover(mock.Anything, "rust", "example-crate").Return([]regtypes.Candidate{{
 				Version: "1.1.0", ReleasedAt: days(30), Outcome: regtypes.OutcomeUnreachable,
 				Reason: "posting https://feed.example/v1/querybatch: no complete answer within 30s",
@@ -68,6 +69,7 @@ func TestOneRequestWithoutAnAnswerOfTheFeedNeverStopsTheRequestsBehindIt(t *test
 	}
 
 	h.store.EXPECT().PendingRequests(mock.Anything).Return(pending, nil).Once()
+	h.store.EXPECT().Tracks(mock.Anything).Return(nil, nil).Once()
 	h.discovery.EXPECT().Discover(mock.Anything, "rust", "a-crate").Return([]regtypes.Candidate{{
 		Version: "1.0.0", ReleasedAt: days(30), Outcome: regtypes.OutcomeUnreachable, Reason: "the feed refused the request",
 	}}, "sha256:nothing", nil).Once()
@@ -154,6 +156,7 @@ func TestAnOpenRequestSaysWhatHelpsAndTheNextRequestGetsItsAnswer(t *testing.T) 
 				"rust/a-crate/1-admission": requestOf("a-crate"),
 				"rust/b-crate/2-admission": requestOf("b-crate"),
 			}, nil).Once()
+			h.store.EXPECT().Tracks(mock.Anything).Return(nil, nil).Once()
 			h.discovery.EXPECT().Discover(mock.Anything, "rust", "a-crate").Return(tc.candidates, "sha256:nothing", tc.err).Once()
 			h.discovery.EXPECT().Discover(mock.Anything, "rust", "b-crate").Return(nil, "sha256:snap", nil).Once()
 			h.store.EXPECT().PutVerdict(mock.Anything, "rust/b-crate/2-admission", mock.Anything).Return(nil).Once()
@@ -175,6 +178,7 @@ func TestAnErrorOfTheStoreStillStopsTheRun(t *testing.T) {
 		"rust/a-crate/1-admission": {Type: regtypes.RequestAdmission, Package: "a-crate", Ecosystem: "rust"},
 		"rust/b-crate/2-admission": {Type: regtypes.RequestAdmission, Package: "b-crate", Ecosystem: "rust"},
 	}, nil).Once()
+	h.store.EXPECT().Tracks(mock.Anything).Return(nil, nil).Once()
 	h.discovery.EXPECT().Discover(mock.Anything, "rust", "a-crate").Return(nil, "sha256:snap", nil).Once()
 	h.store.EXPECT().PutVerdict(mock.Anything, "rust/a-crate/1-admission", mock.Anything).Return(errors.New("the disk is full")).Once()
 

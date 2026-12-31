@@ -98,10 +98,19 @@ on the command:
   code is then 1.
 - `publish` asks no server, because a version of your own packages enters by proof.
 
-forge-register never sends the name of an internal package to a public registry or to
-the server with the known security problems. The name of a private repository therefore
-stays private. `evaluate` prints one line with the number of these packages, and their
+An internal package has an entry below `index/internal`. forge-register asks no public
+registry about an internal package, and it asks no server with known security problems
+about it. `evaluate` prints one line with the number of these packages, and their
 entries in the index have the outcome `not-found`.
+
+forge-register recognizes an internal package only by its entry in the index. A request
+with the name of a private repository, for example `go:github.com/example/private`, still
+sends the name to public servers when the index holds no such entry. Publish the package
+before you file such a request.
+
+`process` refuses a request for a public language when the index holds the name as an
+internal package. `evaluate` stops before the first question when the index holds the
+same name below a public language too. Both errors name the file to remove.
 
 A request also stays open when the registry gives no answer or does not know the
 package. An open request has no verdict code, because nobody decided about the package

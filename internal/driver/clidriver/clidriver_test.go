@@ -147,6 +147,7 @@ func TestApplyAnswersRequestsThenEvaluates(t *testing.T) {
 
 	h.store.EXPECT().PendingRequests(mock.Anything).
 		Return(map[string]regtypes.Request{"rust/example-crate/1-admission": request}, nil).Once()
+	h.store.EXPECT().Tracks(mock.Anything).Return(nil, nil).Once()
 	h.discovery.EXPECT().Discover(mock.Anything, "rust", "example-crate").
 		Return([]regtypes.Candidate{{Version: "1.0.0", ReleasedAt: now.Add(-24 * time.Hour)}}, "sha256:s", nil).Twice()
 	h.store.EXPECT().Track(mock.Anything, "rust", "example-crate", "1").

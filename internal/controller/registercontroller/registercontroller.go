@@ -21,6 +21,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/alexandremahdhaoui/forge-register/internal/adapter/registryadapter"
@@ -33,6 +34,7 @@ import (
 var (
 	ErrRequestOpen = errors.New("a request got no answer")
 	ErrUnchecked   = errors.New("nobody could check the known security problems")
+	ErrInternal    = errors.New("the index holds this name as an internal package, so nobody asks a public server about it")
 )
 
 type Controller struct {
@@ -64,6 +66,10 @@ func (c *Controller) Evaluate(ctx context.Context, now time.Time) (Report, error
 	tracks, err := c.store.Tracks(ctx)
 	if err != nil {
 		return Report{}, fmt.Errorf("evaluating: %w", err)
+	}
+
+	if err := refusePublicEntriesOfInternalPackages(tracks); err != nil {
+		return Report{}, err
 	}
 
 	for _, track := range tracks {
@@ -122,6 +128,26 @@ func (c *Controller) Evaluate(ctx context.Context, now time.Time) (Report, error
 	}
 
 	return report, nil
+}
+
+func refusePublicEntriesOfInternalPackages(tracks []regtypes.Track) error {
+	var refused []error
+
+	for _, track := range tracks {
+		if takesAnInternalName(track.Ecosystem, track.Package, tracks) {
+			refused = append(refused, fmt.Errorf("evaluating %s:%s: %w. Remove the file %s/%s.json",
+				track.Ecosystem, track.Package, ErrInternal,
+				storeadapter.KindIndex, storeadapter.TrackKey(track.Ecosystem, track.Package, track.Prefix)))
+		}
+	}
+
+	return errors.Join(refused...)
+}
+
+func takesAnInternalName(ecosystem, pkg string, tracks []regtypes.Track) bool {
+	return ecosystem != "internal" && slices.ContainsFunc(tracks, func(track regtypes.Track) bool {
+		return track.Ecosystem == "internal" && (pkg == track.Package || strings.HasPrefix(pkg, track.Package+"/"))
+	})
 }
 
 func waitsForTheFeed(track regtypes.Track, verdict regtypes.Verdict, candidates []regtypes.Candidate) string {
@@ -206,6 +232,15 @@ func (c *Controller) Process(ctx context.Context, now time.Time) (Report, error)
 		return Report{}, fmt.Errorf("processing requests: %w", err)
 	}
 
+	if len(pending) == 0 {
+		return report, nil
+	}
+
+	tracks, err := c.store.Tracks(ctx)
+	if err != nil {
+		return Report{}, fmt.Errorf("processing requests: %w", err)
+	}
+
 	keys := make([]string, 0, len(pending))
 	for key := range pending {
 		keys = append(keys, key)
@@ -216,7 +251,7 @@ func (c *Controller) Process(ctx context.Context, now time.Time) (Report, error)
 	var open []error
 
 	for _, key := range keys {
-		verdict, err := c.answer(ctx, key, pending[key], now)
+		verdict, err := c.answer(ctx, key, pending[key], tracks, now)
 		if errors.Is(err, ErrRequestOpen) {
 			open = append(open, fmt.Errorf("processing %s: %w", key, err))
 
@@ -241,7 +276,11 @@ func (c *Controller) Process(ctx context.Context, now time.Time) (Report, error)
 	return report, errors.Join(open...)
 }
 
-func (c *Controller) answer(ctx context.Context, key string, request regtypes.Request, now time.Time) (regtypes.Verdict, error) {
+func (c *Controller) answer(ctx context.Context, key string, request regtypes.Request, tracks []regtypes.Track, now time.Time) (regtypes.Verdict, error) {
+	if takesAnInternalName(request.Ecosystem, request.Package, tracks) {
+		return regtypes.Verdict{}, requestStaysOpen(key, ErrInternal, true)
+	}
+
 	candidates, snapshot, err := c.discovery.Discover(ctx, request.Ecosystem, request.Package)
 	if err != nil {
 		staysTheSame := errors.Is(err, registryadapter.ErrUnknownPackage) || errors.Is(err, registryadapter.ErrEcosystem)

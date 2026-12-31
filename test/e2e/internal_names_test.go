@@ -32,7 +32,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestNoPublicServerEverReadsTheNameOfAnInternalPackage(t *testing.T) {
+func recordingServer(t *testing.T) (string, func() string) {
+	t.Helper()
+
 	up := &upstream{
 		vulns: map[string][]string{}, severity: map[string]string{},
 		pkg: "example-crate", ecosystem: "crates.io",
@@ -60,14 +62,61 @@ func TestNoPublicServerEverReadsTheNameOfAnInternalPackage(t *testing.T) {
 	}))
 	t.Cleanup(recorder.Close)
 
-	sent := func() string {
+	return recorder.URL, func() string {
 		mu.Lock()
 		defer mu.Unlock()
 
 		return read.String()
 	}
+}
 
-	register := newInstance(t, recorder.URL)
+func TestAPublicLanguageNeverTakesTheNameOfAnInternalPackage(t *testing.T) {
+	server, sent := recordingServer(t)
+	register := newInstance(t, server)
+
+	out, err := register.forgeRegister(t, "publish", "--provenance", "abc", "internal:own-requested", "v1.0.0")
+	require.NoError(t, err, out)
+
+	for _, name := range []string{"own-requested", "own-requested/part"} {
+		out, err = register.forgeRegister(t, "add", "--reason", "needed", "rust:"+name)
+		require.NoError(t, err, out)
+
+		out, err = register.forgeRegister(t, "process")
+		require.Error(t, err, out)
+		require.Contains(t, out, "the index holds this name as an internal package")
+		require.Contains(t, out, "emove the file request/rust/"+name+"/")
+		require.Empty(t, sent())
+		require.NoDirExists(t, filepath.Join(register.dir, "index", "rust"))
+
+		run(t, register.dir, "git", "rm", "-q", "-r", "request")
+		run(t, register.dir, "git", "commit", "-q", "-m", "remove the request")
+	}
+
+	for _, ecosystem := range []string{"rust", "internal"} {
+		out, err = register.forgeRegister(t, "publish", "--provenance", "abc", ecosystem+":own-present", "v1.0.0")
+		require.NoError(t, err, out)
+	}
+
+	for _, verb := range []string{"evaluate", "apply"} {
+		out, err = register.forgeRegister(t, verb)
+		require.Error(t, err, out)
+		require.Contains(t, out, "the index holds this name as an internal package")
+		require.Contains(t, out, "Remove the file index/rust/own-present/1.json")
+		require.FileExists(t, filepath.Join(register.dir, "index", "rust", "own-present", "1.json"))
+		require.Empty(t, sent())
+	}
+
+	run(t, register.dir, "git", "rm", "-q", "index/rust/own-present/1.json")
+	run(t, register.dir, "git", "commit", "-q", "-m", "remove the public entry")
+
+	out, err = register.forgeRegister(t, "apply")
+	require.NoError(t, err, out)
+	require.Empty(t, sent())
+}
+
+func TestNoPublicServerEverReadsTheNameOfAnInternalPackage(t *testing.T) {
+	server, sent := recordingServer(t)
+	register := newInstance(t, server)
 
 	for _, name := range []string{"own-one", "own-two"} {
 		out, err := register.forgeRegister(t, "publish", "--provenance", "abc", "internal:example.com/"+name, "v1.0.0")
